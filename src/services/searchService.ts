@@ -80,37 +80,87 @@ export function getLocalClientRecommendation(query: string, items: FoodItem[]): 
   };
 }
 
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const SEARCH_CACHE_MAX_ENTRIES = 50;
+
+interface CachedSearchEntry<T> {
+  value: T;
+  timestamp: number;
+}
+
+const aiSuggestionsCache = new Map<string, CachedSearchEntry<string[]>>();
+const smartRecCache = new Map<string, CachedSearchEntry<AiRecommendationResponse | null>>();
+let cachedTrending: CachedSearchEntry<string[]> | null = null;
+let inFlightTrending: Promise<string[]> | null = null;
+
+function setBoundedSearchCache<T>(cache: Map<string, CachedSearchEntry<T>>, key: string, value: T) {
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, { value, timestamp: Date.now() });
+  while (cache.size > SEARCH_CACHE_MAX_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
+}
+
+function getBoundedSearchCache<T>(cache: Map<string, CachedSearchEntry<T>>, key: string): T | undefined {
+  const entry = cache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() - entry.timestamp > SEARCH_CACHE_TTL_MS) {
+    cache.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
 export const searchService = {
   // Better AI suggestions with intent prediction
-  async getAiSuggestions(searchTerm: string, items: FoodItem[]): Promise<string[]> {
-    if (!searchTerm || searchTerm.length < 2) return [];
+  async getAiSuggestions(searchTerm: string, items: FoodItem[], signal?: AbortSignal): Promise<string[]> {
+    const norm = safeTrimLowerCase(searchTerm);
+    if (!norm || norm.length < 2) return [];
     if (Array.isArray(items) && items.length === 0) return [];
-    
+    if (signal?.aborted) return [];
+
+    const cached = getBoundedSearchCache(aiSuggestionsCache, norm);
+    if (cached !== undefined) return cached;
+
     try {
       const menuReference = items.map(i => ({ name: i.name, category: i.category, tags: i.tags })).slice(0, 60);
-      
+
       const res = await safeFetchJson('/api/butler/suggestions', {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json'
         },
-        body: JSON.stringify({ searchTerm, items: menuReference })
+        body: JSON.stringify({ searchTerm, items: menuReference }),
+        signal
       });
 
+      if (signal?.aborted || res.error === 'Aborted') return [];
       if (!res.ok || !res.data) return [];
-      return res.data.suggestions || [];
-    } catch (error) {
+
+      const suggestions = Array.isArray(res.data.suggestions) ? res.data.suggestions : [];
+      setBoundedSearchCache(aiSuggestionsCache, norm, suggestions);
+      return suggestions;
+    } catch (error: any) {
+      if (signal?.aborted || error?.name === 'AbortError') return [];
       console.error('AI Suggestion Error:', error);
       return [];
     }
   },
 
   // Deep AI Recommendation Engine v2
-  async getSmartRecommendation(query: string, items: FoodItem[]): Promise<AiRecommendationResponse | null> {
+  async getSmartRecommendation(query: string, items: FoodItem[], signal?: AbortSignal): Promise<AiRecommendationResponse | null> {
     const trimmed = safeTrim(query);
     if (!trimmed || trimmed.length < 2) return null;
     if (Array.isArray(items) && items.length === 0) return null;
+    if (signal?.aborted) return null;
+
+    const norm = trimmed.toLowerCase();
+    const cached = getBoundedSearchCache(smartRecCache, norm);
+    if (cached !== undefined) return cached;
+
     const activeItems = (items && items.length > 0) ? items : MENU_ITEMS;
 
     try {
@@ -133,8 +183,13 @@ export const searchService = {
           'Content-Type': 'application/json',
           'Accept': 'application/json'
         },
-        body: JSON.stringify({ query, items: relevantItems })
+        body: JSON.stringify({ query, items: relevantItems }),
+        signal
       });
+
+      if (signal?.aborted || res.error === 'Aborted') {
+        return null;
+      }
 
       if (!res.ok || !res.data) {
         if (res.status === 429) {
@@ -142,27 +197,39 @@ export const searchService = {
         } else {
           console.warn(`[SearchService] Butler API returned code ${res.status}. Deploying client matches.`);
         }
-        return getLocalClientRecommendation(query, activeItems);
+        const fallbackRec = getLocalClientRecommendation(query, activeItems);
+        setBoundedSearchCache(smartRecCache, norm, fallbackRec);
+        return fallbackRec;
       }
       
       const recommendation = res.data;
       console.log('[Butler Rec] AI Success Payload:', recommendation);
       
       if (!recommendation || !recommendation.bestMatchId) {
-        return getLocalClientRecommendation(query, activeItems);
+        const fallbackRec = getLocalClientRecommendation(query, activeItems);
+        setBoundedSearchCache(smartRecCache, norm, fallbackRec);
+        return fallbackRec;
       }
 
       // Verify item exists - force string comparison
       const validItem = activeItems.find(i => String(i.id) === String(recommendation.bestMatchId));
       if (!validItem) {
         console.warn(`[Butler Rec] Recommended ID ${recommendation.bestMatchId} not found in current items list, using client fallback.`);
-        return getLocalClientRecommendation(query, activeItems);
+        const fallbackRec = getLocalClientRecommendation(query, activeItems);
+        setBoundedSearchCache(smartRecCache, norm, fallbackRec);
+        return fallbackRec;
       }
 
+      setBoundedSearchCache(smartRecCache, norm, recommendation);
       return recommendation;
-    } catch (error) {
+    } catch (error: any) {
+      if (signal?.aborted || error?.name === 'AbortError') {
+        return null;
+      }
       console.warn('[SearchService] Smart Rec Engine connection issue. Deploying client matches:', error);
-      return getLocalClientRecommendation(query, activeItems);
+      const fallbackRec = getLocalClientRecommendation(query, activeItems);
+      setBoundedSearchCache(smartRecCache, norm, fallbackRec);
+      return fallbackRec;
     }
   },
 
@@ -182,15 +249,38 @@ export const searchService = {
   },
 
   // Get trending searches
-  async getTrendingSearches(limitCount: number = 6): Promise<string[]> {
+  async getTrendingSearches(limitCount: number = 6, signal?: AbortSignal): Promise<string[]> {
     const fallback = ['Anniversary Cakes', 'Chocolate Truffle', 'Coffee Pastries', 'Custom Gifts', 'Cupcakes', 'Fresh Fruit Cake'];
-    try {
-      const res = await safeFetchJson<string[]>(`/api/search/trending?limit=${limitCount}`, undefined, fallback);
-      if (!res.ok || !res.data) return fallback.slice(0, limitCount);
-      return Array.isArray(res.data) && res.data.length > 0 ? res.data : fallback.slice(0, limitCount);
-    } catch {
-      return fallback.slice(0, limitCount);
+
+    if (cachedTrending && Date.now() - cachedTrending.timestamp < SEARCH_CACHE_TTL_MS) {
+      return cachedTrending.value.slice(0, limitCount);
     }
+
+    if (inFlightTrending) {
+      try {
+        const result = await inFlightTrending;
+        return result.slice(0, limitCount);
+      } catch {
+        return fallback.slice(0, limitCount);
+      }
+    }
+
+    inFlightTrending = (async () => {
+      try {
+        const res = await safeFetchJson<string[]>(`/api/search/trending?limit=${Math.max(limitCount, 6)}`, { signal }, fallback);
+        if (!res.ok || !res.data) return fallback;
+        const list = Array.isArray(res.data) && res.data.length > 0 ? res.data : fallback;
+        cachedTrending = { value: list, timestamp: Date.now() };
+        return list;
+      } catch {
+        return fallback;
+      } finally {
+        inFlightTrending = null;
+      }
+    })();
+
+    const resolved = await inFlightTrending;
+    return resolved.slice(0, limitCount);
   },
 
   // Basic ranking for non-AI fallback

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Bell, Sparkles, X, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { requestForToken } from '../utils/messaging';
 
 export const NotificationPermissionBanner: React.FC = () => {
   const [isVisible, setIsVisible] = useState(false);
@@ -28,6 +27,7 @@ export const NotificationPermissionBanner: React.FC = () => {
   const handleEnable = async () => {
     setLoading(true);
     try {
+      const { requestForToken } = await import('../utils/messaging');
       const token = await requestForToken();
       if (token) {
         setIsVisible(false);

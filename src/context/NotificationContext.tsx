@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import { useAuth } from './AuthContext';
 import toast from 'react-hot-toast';
 import { supabase } from '../supabase';
-import { showDeviceNotification, requestForToken } from '../utils/messaging';
+import { showDeviceNotification } from '../utils/deviceNotifications';
 import { formatOrderId } from '../utils/orderUtils';
 
 export interface Notification {
@@ -58,6 +58,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setPushPermission(res);
       if (res === 'granted') {
         toast.success('Push notifications enabled for order alerts!', { icon: '🔔' });
+        const { requestForToken } = await import('../utils/messaging');
         await requestForToken();
         return true;
       } else {

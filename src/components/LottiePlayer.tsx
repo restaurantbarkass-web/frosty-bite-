@@ -1,7 +1,7 @@
-import React, { Component, ErrorInfo, ReactNode } from 'react';
-import Lottie from 'lottie-react';
+import React, { Component, ErrorInfo, ReactNode, Suspense, lazy } from 'react';
 import { DynamicFrostyAnimation, AnimationType } from './animations/FrostyVectorAnimations';
-import { BrandAnimation } from './BrandAnimation';
+
+const LazyLottie = lazy(() => import('lottie-react'));
 
 interface LottiePlayerProps {
   url?: string | any;
@@ -128,13 +128,19 @@ export const FrostyAnimation: React.FC<LottiePlayerProps> = ({
           {fallback || <DynamicFrostyAnimation type="empty_cart" className="w-full h-full" />}
         </div>
       }>
-        <Lottie 
-          animationData={cleanData} 
-          loop={loop} 
-          autoplay={autoplay} 
-          className={className}
-          style={style}
-        />
+        <Suspense fallback={
+          <div className={className} style={{ ...style, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {fallback || <DynamicFrostyAnimation type="empty_cart" className="w-full h-full" />}
+          </div>
+        }>
+          <LazyLottie 
+            animationData={cleanData} 
+            loop={loop} 
+            autoplay={autoplay} 
+            className={className}
+            style={style}
+          />
+        </Suspense>
       </LottieErrorBoundary>
     );
   }

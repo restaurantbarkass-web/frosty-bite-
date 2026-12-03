@@ -4,7 +4,7 @@ import { Home, LayoutGrid, ShoppingBag, BadgePercent, User, ShieldCheck } from '
 import { useAuth } from '../context/AuthContext';
 import { useCartState } from '../context/CartContext';
 import { useNotifications } from '../context/NotificationContext';
-import { motion, AnimatePresence } from 'motion/react';
+import { usePerformanceTier } from '../context/PerformanceTierContext';
 import { preloadRoute } from '../utils/preload';
 import { cn } from '../lib/utils';
 import { playClickSound } from '../utils/soundEffects';
@@ -19,6 +19,8 @@ export const BottomNav: React.FC<BottomNavProps> = React.memo(({ onCartClick, on
   const { user, isAdmin } = useAuth();
   const { totalItems } = useCartState();
   const { unreadCount } = useNotifications();
+  const { reduceMotion, disableHeavyEffects } = usePerformanceTier();
+  const enableHeavyMeniscus = !disableHeavyEffects && !reduceMotion;
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -174,6 +176,12 @@ export const BottomNav: React.FC<BottomNavProps> = React.memo(({ onCartClick, on
     }
   }, [activeIndex, prevIndex]);
 
+  useEffect(() => {
+    return () => {
+      if (morphTimeoutRef.current) clearTimeout(morphTimeoutRef.current);
+    };
+  }, []);
+
   const handleItemClick = (item: typeof navItems[0], index: number) => {
     try {
       playClickSound(580);
@@ -201,37 +209,35 @@ export const BottomNav: React.FC<BottomNavProps> = React.memo(({ onCartClick, on
 
   return (
     <>
-      {/* SVG Gooey Filter for Liquid Meniscus Bubble Morphing */}
-      <svg className="fixed w-0 h-0 pointer-events-none -z-50 opacity-0" aria-hidden="true">
-        <defs>
-          <filter id="meniscus-liquid-goo" x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur in="SourceGraphic" stdDeviation="5.5" result="blur" />
-            <feColorMatrix
-              in="blur"
-              type="matrix"
-              values="1 0 0 0 0  
-                      0 1 0 0 0  
-                      0 0 1 0 0  
-                      0 0 0 19 -8"
-              result="goo"
-            />
-            <feComposite in="SourceGraphic" in2="goo" operator="atop" />
-          </filter>
-        </defs>
-      </svg>
+      {/* SVG Gooey Filter for Liquid Meniscus Bubble Morphing (desktop/high-tier only) */}
+      {enableHeavyMeniscus && (
+        <svg className="fixed w-0 h-0 pointer-events-none -z-50 opacity-0" aria-hidden="true">
+          <defs>
+            <filter id="meniscus-liquid-goo" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="5.5" result="blur" />
+              <feColorMatrix
+                in="blur"
+                type="matrix"
+                values="1 0 0 0 0  
+                        0 1 0 0 0  
+                        0 0 1 0 0  
+                        0 0 0 19 -8"
+                result="goo"
+              />
+              <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+            </filter>
+          </defs>
+        </svg>
+      )}
 
-      <motion.nav 
+      <nav 
         aria-label="Bottom Navigation"
-        initial={{ y: 0, opacity: 1 }}
-        animate={{ 
-          y: isVisible ? 0 : 110,
-          opacity: isVisible ? 1 : 0
-        }}
-        transition={{ 
-          duration: 0.32, 
-          ease: [0.16, 1, 0.3, 1] 
-        }}
-        className="md:hidden fixed inset-x-3 max-w-md mx-auto z-50 rounded-full bg-white/90 supports-[backdrop-filter]:bg-white/85 backdrop-blur-2xl border border-[#EFE8DD]/90 shadow-[0_16px_40px_-6px_rgba(44,24,16,0.13),0_6px_16px_-2px_rgba(44,24,16,0.06),inset_0_1px_2px_rgba(255,255,255,1),inset_0_-1px_1px_rgba(0,0,0,0.04)] p-1.5"
+        className={cn(
+          'md:hidden fixed inset-x-3 max-w-md mx-auto z-50 rounded-full border border-[#EFE8DD]/90 shadow-[0_16px_40px_-6px_rgba(44,24,16,0.13),0_6px_16px_-2px_rgba(44,24,16,0.06),inset_0_1px_2px_rgba(255,255,255,1),inset_0_-1px_1px_rgba(0,0,0,0.04)] p-1.5 transform-gpu transition-all',
+          reduceMotion ? 'duration-75' : 'duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
+          isVisible ? 'translate-y-0 opacity-100' : 'translate-y-[110px] opacity-0 pointer-events-none',
+          enableHeavyMeniscus ? 'bg-white/90 supports-[backdrop-filter]:bg-white/85 backdrop-blur-2xl' : 'bg-[#FAF8F5]'
+        )}
         style={{
           bottom: 'max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px))'
         }}
@@ -239,54 +245,26 @@ export const BottomNav: React.FC<BottomNavProps> = React.memo(({ onCartClick, on
         {/* Subtle specular reflection on the upper curved rim of the dock */}
         <div className="absolute top-0 inset-x-10 h-[1.5px] bg-gradient-to-r from-transparent via-[#E76A54]/30 to-transparent pointer-events-none rounded-full" />
 
-        {/* Liquid Meniscus Background Container with SVG Goo filter */}
+        {/* Liquid Meniscus Background Container with optional SVG Goo filter */}
         <div 
           className="absolute inset-1.5 pointer-events-none rounded-full overflow-hidden"
-          style={{ filter: 'url(#meniscus-liquid-goo)' }}
+          style={enableHeavyMeniscus ? { filter: 'url(#meniscus-liquid-goo)' } : undefined}
         >
-          {/* Active Liquid Bubble with Meniscus Morphing & Spring Physics */}
-          <div className="relative w-full h-full flex items-center justify-around gap-1">
-            {navItems.map((item, index) => {
-              const isActive = index === activeIndex;
-              const isPrev = index === prevIndex && isMorphing;
-
-              return (
-                <div key={`liquid-${item.id}`} className="relative flex-1 h-full min-w-0">
-                  {/* The Active Meniscus Bubble */}
-                  {isActive && (
-                    <motion.div
-                      layoutId="meniscus-liquid-bubble"
-                      className="absolute inset-0 rounded-full bg-gradient-to-b from-[#FFF2ED] via-[#FFEBE4] to-[#FFE2D9] border border-[#E76A54]/35 shadow-[0_4px_16px_rgba(231,106,84,0.22),inset_0_1.5px_2px_rgba(255,255,255,1),inset_0_-1px_2px_rgba(231,106,84,0.22)]"
-                      initial={false}
-                      animate={{
-                        scaleX: [1.12, 1],
-                        scaleY: [0.92, 1],
-                      }}
-                      transition={{ 
-                        type: 'spring', 
-                        stiffness: 380, 
-                        damping: 26,
-                        mass: 0.65 
-                      }}
-                    >
-                      {/* Glossy specular curved meniscus refraction highlight */}
-                      <div className="absolute inset-x-3 top-0.5 h-2 rounded-full bg-gradient-to-b from-white/90 to-transparent pointer-events-none" />
-                    </motion.div>
-                  )}
-
-                  {/* Trailing droplet from previous tab that stretches and melts away */}
-                  {isPrev && (
-                    <motion.div
-                      key={`droplet-${prevIndex}`}
-                      className="absolute inset-1 rounded-full bg-[#FFEBE4] border border-[#E76A54]/20"
-                      initial={{ scale: 1, opacity: 0.85 }}
-                      animate={{ scale: 0.15, opacity: 0 }}
-                      transition={{ duration: 0.34, ease: [0.4, 0, 0.2, 1] }}
-                    />
-                  )}
-                </div>
-              );
-            })}
+          {/* Active Liquid Bubble sliding smoothly via GPU translate3d */}
+          <div className="relative w-full h-full">
+            <div
+              className={cn(
+                'absolute top-0 bottom-0 left-0 rounded-full bg-gradient-to-b from-[#FFF2ED] via-[#FFEBE4] to-[#FFE2D9] border border-[#E76A54]/35 shadow-[0_4px_16px_rgba(231,106,84,0.22),inset_0_1.5px_2px_rgba(255,255,255,1),inset_0_-1px_2px_rgba(231,106,84,0.22)] transform-gpu',
+                reduceMotion ? 'transition-none' : 'transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]',
+                isMorphing && !reduceMotion ? 'scale-x-[1.06] scale-y-[0.94]' : 'scale-100'
+              )}
+              style={{
+                width: `${100 / Math.max(1, navItems.length)}%`,
+                transform: `translate3d(${activeIndex * 100}%, 0, 0)`,
+              }}
+            >
+              <div className="absolute inset-x-3 top-0.5 h-2 rounded-full bg-gradient-to-b from-white/90 to-transparent pointer-events-none" />
+            </div>
           </div>
         </div>
 
@@ -297,30 +275,23 @@ export const BottomNav: React.FC<BottomNavProps> = React.memo(({ onCartClick, on
             const isActive = index === activeIndex;
 
             return (
-              <motion.button
+              <button
                 key={item.id}
                 type="button"
                 onClick={() => handleItemClick(item, index)}
                 onMouseEnter={() => preloadRoute(item.path)}
                 onTouchStart={() => preloadRoute(item.path)}
-                whileTap={{ scale: 0.9 }}
-                className="relative flex flex-col items-center justify-center min-w-0 flex-1 pt-1.5 pb-2 px-1 rounded-full focus:outline-none cursor-pointer group select-none transition-transform"
+                className="relative flex flex-col items-center justify-center min-w-0 flex-1 pt-1.5 pb-2 px-1 rounded-full focus:outline-none cursor-pointer group select-none transition-transform active:scale-90"
                 aria-label={item.name}
                 aria-current={isActive ? 'page' : undefined}
               >
                 {/* Icon Container with fluid upward float */}
                 <div className="relative">
-                  <motion.div
-                    animate={{
-                      scale: isActive ? 1.15 : 1,
-                      y: isActive ? -2 : 0,
-                    }}
-                    transition={{ 
-                      type: 'spring', 
-                      stiffness: 440, 
-                      damping: 24,
-                      mass: 0.6 
-                    }}
+                  <div
+                    className={cn(
+                      'transform-gpu transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)]',
+                      isActive && !reduceMotion ? 'scale-[1.15] -translate-y-0.5' : 'scale-100 translate-y-0'
+                    )}
                   >
                     <Icon
                       size={20}
@@ -332,17 +303,13 @@ export const BottomNav: React.FC<BottomNavProps> = React.memo(({ onCartClick, on
                           : "text-stone-500 group-hover:text-stone-800"
                       )}
                     />
-                  </motion.div>
+                  </div>
 
                   {/* Notification/Cart Badge */}
                   {item.badge !== undefined && item.badge > 0 && (
-                    <motion.span
-                      initial={{ scale: 0 }}
-                      animate={{ scale: 1 }}
-                      className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] rounded-full bg-[#E76A54] text-white text-[9px] font-black flex items-center justify-center px-1 ring-2 ring-white shadow-sm shadow-[#E76A54]/40"
-                    >
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] rounded-full bg-[#E76A54] text-white text-[9px] font-black flex items-center justify-center px-1 ring-2 ring-white shadow-sm shadow-[#E76A54]/40">
                       {item.badge > 9 ? '9+' : item.badge}
-                    </motion.span>
+                    </span>
                   )}
                 </div>
 
@@ -360,22 +327,13 @@ export const BottomNav: React.FC<BottomNavProps> = React.memo(({ onCartClick, on
 
                 {/* Glowing Meniscus Jewel Bead */}
                 {isActive && (
-                  <motion.div
-                    layoutId="meniscus-active-bead"
-                    className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#E76A54] shadow-[0_0_8px_rgba(231,106,84,0.85)]"
-                    transition={{ 
-                      type: 'spring', 
-                      stiffness: 480, 
-                      damping: 28,
-                      mass: 0.5 
-                    }}
-                  />
+                  <div className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#E76A54] shadow-[0_0_8px_rgba(231,106,84,0.85)] transition-transform duration-200" />
                 )}
-              </motion.button>
+              </button>
             );
           })}
         </div>
-      </motion.nav>
+      </nav>
     </>
   );
 });

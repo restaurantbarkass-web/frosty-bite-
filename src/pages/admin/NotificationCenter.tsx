@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import toast from 'react-hot-toast';
-import { requestForToken, triggerOrderStatusNotification, showDeviceNotification } from '../../utils/messaging';
+import { triggerOrderStatusNotification, showDeviceNotification } from '../../utils/deviceNotifications';
 import { safeFetchJson } from '../../utils/safeFetch';
 import { cn } from '../../lib/utils';
 import { useNotifications } from '../../context/NotificationContext';

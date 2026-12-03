@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ShoppingCart, ArrowRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCartActions, useCartState } from '../context/CartContext';
+import { usePerformanceTier } from '../context/PerformanceTierContext';
 import { cn } from '../lib/utils';
 import { playClickSound } from '../utils/soundEffects';
 
@@ -27,14 +28,16 @@ export const FloatingCartBar: React.FC<FloatingCartBarProps> = React.memo(
   ({ isBottomNavVisible = false, isHidden = false }) => {
     const { totalItems, totalPrice, isCartOpen, appliedCoupon } = useCartState();
     const { setIsCartOpen } = useCartActions();
+    const { reduceMotion: tierReduceMotion, disableHeavyEffects } = usePerformanceTier();
 
     const [isDesktop, setIsDesktop] = useState<boolean>(() => {
       if (typeof window === 'undefined' || !window.matchMedia) return false;
       return window.matchMedia('(min-width: 768px)').matches;
     });
-    const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() =>
+    const [systemReducedMotion, setSystemReducedMotion] = useState<boolean>(() =>
       getReducedMotionPreference()
     );
+    const prefersReducedMotion = Boolean(systemReducedMotion || tierReduceMotion);
     const [isPulsing, setIsPulsing] = useState(false);
 
     const prevTotalItemsRef = useRef<number>(totalItems);
@@ -48,10 +51,10 @@ export const FloatingCartBar: React.FC<FloatingCartBarProps> = React.memo(
       const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
 
       const handleDesktopChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
-      const handleMotionChange = () => setPrefersReducedMotion(getReducedMotionPreference());
+      const handleMotionChange = () => setSystemReducedMotion(getReducedMotionPreference());
 
       setIsDesktop(desktopMq.matches);
-      setPrefersReducedMotion(getReducedMotionPreference());
+      setSystemReducedMotion(getReducedMotionPreference());
 
       desktopMq.addEventListener?.('change', handleDesktopChange);
       motionMq.addEventListener?.('change', handleMotionChange);
@@ -150,7 +153,9 @@ export const FloatingCartBar: React.FC<FloatingCartBarProps> = React.memo(
                 aria-label={`View cart: ${totalItems} ${totalItems === 1 ? 'item' : 'items'}, total ₹${totalPrice}`}
                 className={cn(
                   'group relative w-full flex items-center justify-between gap-3 px-3 sm:px-4 py-2 rounded-2xl',
-                  'bg-[#FAF8F5]/95 supports-[backdrop-filter]:bg-white/92 backdrop-blur-2xl',
+                  disableHeavyEffects
+                    ? 'bg-[#FAF8F5]'
+                    : 'bg-[#FAF8F5]/95 supports-[backdrop-filter]:bg-white/92 backdrop-blur-2xl',
                   'border border-[#EFE8DD] hover:border-[#E76A54]/40',
                   'shadow-[0_14px_36px_-6px_rgba(44,24,16,0.16),0_4px_14px_rgba(231,106,84,0.14),inset_0_1px_1px_rgba(255,255,255,1)]',
                   'transition-colors duration-200 active:scale-[0.985] cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E76A54]'

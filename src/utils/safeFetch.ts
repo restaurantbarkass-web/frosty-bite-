@@ -70,6 +70,14 @@ export async function safeFetchJson<T = any>(
       };
     }
   } catch (netErr: any) {
+    if (netErr?.name === 'AbortError') {
+      return {
+        ok: false,
+        status: 0,
+        data: fallback,
+        error: 'Aborted'
+      };
+    }
     console.warn('[SafeFetch] Network or fetch error:', netErr);
     return {
       ok: false,

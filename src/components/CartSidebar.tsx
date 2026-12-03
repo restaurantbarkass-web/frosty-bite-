@@ -23,7 +23,7 @@ import { useNavigate } from 'react-router-dom';
 import { FrostyAnimation } from './LottiePlayer';
 import { LOTTIE_ANIMATIONS } from '../constants/animations';
 import { useAppConfig } from '../hooks/useAppConfig';
-import { supabase } from '../supabase';
+import { useMenu } from '../context/MenuContext';
 import { OptimizedImage } from './ui/OptimizedImage';
 import { LuxuryCrownIcon } from './ui/LuxuryCrownIcon';
 import toast from 'react-hot-toast';
@@ -151,56 +151,19 @@ CartItemRow.displayName = 'CartItemRow';
 export const CartSidebar: React.FC = () => {
   const { cart, totalPrice, subtotal, totalItems, appliedCoupon, isCartOpen: isOpen } = useCartState();
   const { updateQuantity, removeFromCart, setIsCartOpen, addToCart } = useCartActions();
+  const { items: menuItems } = useMenu();
   const { mode, isPremiumMode } = usePremiumMode();
   const navigate = useNavigate();
   const { isOrderingOpen, isPickupOnly } = useAppConfig();
 
-  const [suggestions, setSuggestions] = useState<any[]>([]);
-
-  // Fetch Recommended Bakery Treats scoped strictly to active mode
-  useEffect(() => {
-    const fetchSuggestions = async () => {
-      try {
-        const { data, error } = await supabase
-          .from('products')
-          .select('*')
-          .limit(24);
-        
-        if (!error && data) {
-          const cartIds = cart.map(item => item.id);
-          const normalized = data.map((row: any) => {
-            let parsedPremium = false;
-            const rawAi = typeof row.ai_description === 'string' ? row.ai_description.trim() : '';
-            if (rawAi.startsWith('{') && rawAi.endsWith('}')) {
-              try {
-                const parsed = JSON.parse(rawAi);
-                parsedPremium = Boolean(parsed?.is_premium);
-              } catch {
-                // Ignore invalid JSON
-              }
-            }
-            return {
-              ...row,
-              is_premium: Boolean(row.is_premium || parsedPremium),
-            };
-          });
-
-          const modeScoped = filterProductsByMode(normalized, mode);
-          const filtered = modeScoped
-            .filter(item => !cartIds.includes(item.id) && item.available !== false)
-            .sort(() => 0.5 - Math.random())
-            .slice(0, 4);
-          setSuggestions(filtered);
-        }
-      } catch (err) {
-        console.error('Error fetching suggestions:', err);
-      }
-    };
-
-    if (isOpen) {
-      fetchSuggestions();
-    }
-  }, [isOpen, cart.length, mode]);
+  // Compute pairing suggestions from global MenuContext (zero redundant Supabase query on drawer open)
+  const suggestions = React.useMemo(() => {
+    if (!isOpen || cart.length === 0 || !menuItems.length) return [];
+    const cartIds = new Set(cart.map((item) => item.id));
+    return filterProductsByMode(menuItems, mode)
+      .filter((item) => !cartIds.has(item.id) && item.available !== false)
+      .slice(0, 4);
+  }, [isOpen, menuItems, cart, mode]);
 
   const onClose = () => setIsCartOpen(false);
 

@@ -1,17 +1,41 @@
 import React, { createContext, useContext, useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { ADMIN_EMAILS, getRoleFromEmail } from '../constants';
 import { supabase } from '../supabase';
-import { auth as fbAuth, logout as fbLogout } from '../firebase';
-import { motion, AnimatePresence } from 'motion/react';
 import { LogOut } from 'lucide-react';
 import { safeTrimLowerCase } from '../utils/string';
 import { CacheManager } from '../core/cache/CacheManager';
 import { CacheNamespace, CacheKeys } from '../core/cache/CacheKeys';
 import { AuthManager } from '../core/auth/AuthManager';
-import { SlideToLogout } from '../components/ui/SlideToLogout';
 import { GuestSessionManager } from '../core/guest/GuestSessionManager';
-import { AuthModal } from '../components/AuthModal';
 import { haptic } from '../lib/utils';
+
+const AuthModal = React.lazy(() => import('../components/AuthModal').then(m => ({ default: m.AuthModal })));
+const SlideToLogout = React.lazy(() => import('../components/ui/SlideToLogout').then(m => ({ default: m.SlideToLogout })));
+
+const hasFirebaseSessionHint = async (): Promise<boolean> => {
+  if (typeof window === 'undefined') return false;
+  try {
+    const path = window.location.pathname;
+    if (path === '/login' || path === '/signup' || path === '/finish-sign-in') {
+      return true;
+    }
+    const cachedUserStr = localStorage.getItem('frostybite_cached_user');
+    if (cachedUserStr && cachedUserStr.includes('"firebase_uid":"')) {
+      return true;
+    }
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('firebase:')) return true;
+    }
+    if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
+      const dbs = await indexedDB.databases();
+      return dbs.some((d) => d.name === 'firebaseLocalStorageDb');
+    }
+    return true;
+  } catch {
+    return true;
+  }
+};
 
 export type UserRole = 'customer' | 'admin';
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
@@ -156,12 +180,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (sbErr) {
       console.warn('[UnifiedAuth] getAuthToken: Supabase token retrieval failed:', sbErr);
     }
-    // 2. Secondary fallback: Firebase token
+    // 2. Secondary fallback: Firebase token (loaded dynamically only when needed)
     if (!token) {
       try {
-        const fbUser = fbAuth.currentUser;
-        if (fbUser) {
-          token = await fbUser.getIdToken();
+        const shouldLoadFb = await hasFirebaseSessionHint();
+        if (shouldLoadFb) {
+          const { auth: fbAuth } = await import('../firebase');
+          const fbUser = fbAuth.currentUser;
+          if (fbUser) {
+            token = await fbUser.getIdToken();
+          }
         }
       } catch (fbErr) {
         console.warn('[UnifiedAuth] getAuthToken: Firebase token retrieval failed:', fbErr);
@@ -235,7 +263,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let fbUser = lastFirebaseUserRef.current;
       if (fbUser === undefined) {
         try {
-          fbUser = fbAuth.currentUser;
+          const shouldCheckFb = await hasFirebaseSessionHint();
+          if (shouldCheckFb) {
+            const { auth: fbAuth } = await import('../firebase');
+            fbUser = fbAuth.currentUser;
+          } else {
+            fbUser = null;
+          }
           lastFirebaseUserRef.current = fbUser;
         } catch (e) {
           console.warn('[UnifiedAuth] Error fetching Firebase user:', e);
@@ -513,24 +547,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           console.warn('[UnifiedAuth] Supabase getSession error:', e);
         }
 
-        // 2. Check Firebase session
-        let fbUser: any = fbAuth.currentUser;
-        if (!fbUser) {
-          if (typeof (fbAuth as any).authStateReady === 'function') {
-            try {
-              await (fbAuth as any).authStateReady();
-              fbUser = fbAuth.currentUser;
-            } catch (e) {
-              console.warn('[UnifiedAuth] Firebase authStateReady error:', e);
+        // 2. Check Firebase session (only load Firebase SDK if session hint or auth route exists)
+        let fbUser: any = null;
+        const shouldInitFirebase = await hasFirebaseSessionHint();
+        if (shouldInitFirebase) {
+          try {
+            const { auth: fbAuth } = await import('../firebase');
+            fbUser = fbAuth.currentUser;
+            if (!fbUser) {
+              if (typeof (fbAuth as any).authStateReady === 'function') {
+                try {
+                  await (fbAuth as any).authStateReady();
+                  fbUser = fbAuth.currentUser;
+                } catch (e) {
+                  console.warn('[UnifiedAuth] Firebase authStateReady error:', e);
+                }
+              } else {
+                fbUser = await new Promise((resolve) => {
+                  const unsub = fbAuth.onAuthStateChanged((u) => {
+                    unsub();
+                    resolve(u);
+                  }, () => resolve(null));
+                  setTimeout(() => resolve(null), 1000);
+                });
+              }
             }
-          } else {
-            fbUser = await new Promise((resolve) => {
-              const unsub = fbAuth.onAuthStateChanged((u) => {
-                unsub();
-                resolve(u);
-              }, () => resolve(null));
-              setTimeout(() => resolve(null), 1000);
-            });
+          } catch (fbInitErr) {
+            console.warn('[UnifiedAuth] Firebase lazy init error:', fbInitErr);
           }
         }
 
@@ -625,34 +668,51 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.warn('[UnifiedAuth] Failed to subscribe to Supabase auth events:', err);
     }
 
-    // Live listener for Firebase auth events
+    // Live listener for Firebase auth events (attached only if Firebase hint exists or auth succeeds)
     let unsubscribeFirebase: (() => void) | null = null;
-    try {
-      unsubscribeFirebase = fbAuth.onAuthStateChanged((fbUser) => {
-        console.log(`[UnifiedAuth] Firebase auth event:`, fbUser?.email || 'null');
-        lastFirebaseUserRef.current = fbUser;
-        if (fbUser) {
-          resolveAndSyncUser(lastSupabaseUserRef.current, fbUser);
-        } else {
-          if (lastSupabaseUserRef.current) {
-            resolveAndSyncUser(lastSupabaseUserRef.current, null);
-          } else if (initialBootstrapDoneRef.current) {
-            const hasSession = localStorage.getItem('frostybite_has_active_session') === 'true';
-            if (!hasSession) {
-              setUser(null);
-              setRole('customer');
-              setAuthStatus('unauthenticated');
-              setLoading(false);
+    const attachFirebaseListener = async () => {
+      if (unsubscribeFirebase || !isMounted) return;
+      try {
+        const { auth: fbAuth } = await import('../firebase');
+        if (!isMounted || unsubscribeFirebase) return;
+        unsubscribeFirebase = fbAuth.onAuthStateChanged((fbUser) => {
+          console.log(`[UnifiedAuth] Firebase auth event:`, fbUser?.email || 'null');
+          lastFirebaseUserRef.current = fbUser;
+          if (fbUser) {
+            resolveAndSyncUser(lastSupabaseUserRef.current, fbUser);
+          } else {
+            if (lastSupabaseUserRef.current) {
+              resolveAndSyncUser(lastSupabaseUserRef.current, null);
+            } else if (initialBootstrapDoneRef.current) {
+              const hasSession = localStorage.getItem('frostybite_has_active_session') === 'true';
+              if (!hasSession) {
+                setUser(null);
+                setRole('customer');
+                setAuthStatus('unauthenticated');
+                setLoading(false);
+              }
             }
           }
-        }
-      });
-    } catch (err) {
-      console.warn('[UnifiedAuth] Failed to subscribe to Firebase auth events:', err);
-    }
+        });
+      } catch (err) {
+        console.warn('[UnifiedAuth] Failed to subscribe to Firebase auth events:', err);
+      }
+    };
+
+    hasFirebaseSessionHint().then((hint) => {
+      if (hint && isMounted) {
+        attachFirebaseListener();
+      }
+    }).catch(() => {});
+
+    const handleFirebaseActivated = () => {
+      attachFirebaseListener();
+    };
+    window.addEventListener('frostybite-firebase-auth-activated', handleFirebaseActivated);
 
     return () => {
       isMounted = false;
+      window.removeEventListener('frostybite-firebase-auth-activated', handleFirebaseActivated);
       if (unsubscribeSupabase) {
         try {
           unsubscribeSupabase.unsubscribe();
@@ -823,40 +883,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <AuthContext.Provider value={value}>
       {children}
-      <AuthModal isOpen={authModalOpen} onClose={closeAuthModal} title={authModalConfig.title} subtitle={authModalConfig.subtitle} />
-      <AnimatePresence>
-        {showLogoutModal && (
-          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={handleCancelLogout}
-              className="absolute inset-0 bg-black/80 backdrop-blur-md"
-            />
-            
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-              className="relative w-full max-w-sm bg-neutral-900 border border-white/10 rounded-3xl p-6 sm:p-8 shadow-[0_20px_50px_rgba(0,0,0,0.6)] overflow-hidden text-center z-10"
-            >
-              <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-48 bg-gradient-to-b from-orange-500/10 to-transparent blur-3xl rounded-full pointer-events-none" />
+      {authModalOpen && (
+        <React.Suspense fallback={null}>
+          <AuthModal isOpen={authModalOpen} onClose={closeAuthModal} title={authModalConfig.title} subtitle={authModalConfig.subtitle} />
+        </React.Suspense>
+      )}
+      {showLogoutModal && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div
+            onClick={handleCancelLogout}
+            className="absolute inset-0 bg-black/80 backdrop-blur-md"
+          />
 
-              <div className="relative mx-auto w-16 h-16 bg-gradient-to-b from-orange-500/15 to-orange-600/5 border border-orange-500/20 rounded-2xl flex items-center justify-center mb-5 shadow-inner">
-                <LogOut className="text-orange-500" size={24} />
-                <div className="absolute inset-0 rounded-2xl bg-orange-500/10 animate-ping opacity-10 pointer-events-none" />
-              </div>
+          <div className="relative w-full max-w-sm bg-neutral-900 border border-white/10 rounded-3xl p-6 sm:p-8 shadow-[0_20px_50px_rgba(0,0,0,0.6)] overflow-hidden text-center z-10 transition-transform duration-200 scale-100">
+            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-48 bg-gradient-to-b from-orange-500/10 to-transparent blur-3xl rounded-full pointer-events-none" />
 
-              <h3 className="font-sans font-extrabold text-xl text-white tracking-tight mb-2">
-                Departing so soon?
-              </h3>
-              <p className="font-sans text-xs text-zinc-400 leading-relaxed mb-6 max-w-sm mx-auto">
-                Are you sure you want to log out of Frosty Bite? We will miss serving you delicious, fresh-baked gourmet treats!
-              </p>
+            <div className="relative mx-auto w-16 h-16 bg-gradient-to-b from-orange-500/15 to-orange-600/5 border border-orange-500/20 rounded-2xl flex items-center justify-center mb-5 shadow-inner">
+              <LogOut className="text-orange-500" size={24} />
+            </div>
 
-              <div className="space-y-4">
+            <h3 className="font-sans font-extrabold text-xl text-white tracking-tight mb-2">
+              Departing so soon?
+            </h3>
+            <p className="font-sans text-xs text-zinc-400 leading-relaxed mb-6 max-w-sm mx-auto">
+              Are you sure you want to log out of Frosty Bite? We will miss serving you delicious, fresh-baked gourmet treats!
+            </p>
+
+            <div className="space-y-4">
+              <React.Suspense fallback={<div className="h-14 rounded-2xl bg-white/5 animate-pulse" />}>
                 <SlideToLogout
                   onLogout={async () => {
                     await performLogoutCleanup();
@@ -873,20 +927,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   autoRedirect={true}
                   redirectPath="/login"
                 />
+              </React.Suspense>
 
-                <button
-                  type="button"
-                  onClick={handleCancelLogout}
-                  className="w-full py-3 px-4 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] active:scale-95 text-zinc-400 hover:text-white border border-white/10 text-xs font-bold tracking-widest uppercase transition-all duration-200 cursor-pointer"
-                  id="btn_cancel_logout"
-                >
-                  Stay Logged In
-                </button>
-              </div>
-            </motion.div>
+              <button
+                type="button"
+                onClick={handleCancelLogout}
+                className="w-full py-3 px-4 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] active:scale-95 text-zinc-400 hover:text-white border border-white/10 text-xs font-bold tracking-widest uppercase transition-all duration-200 cursor-pointer"
+                id="btn_cancel_logout"
+              >
+                Stay Logged In
+              </button>
+            </div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
     </AuthContext.Provider>
   );
 };

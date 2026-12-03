@@ -17,6 +17,7 @@ import {
 import { cn } from '../../lib/utils';
 import { safeTrim } from '../../utils/string';
 import { usePremiumMode } from '../../context/PremiumModeContext';
+import { usePerformanceTier } from '../../context/PerformanceTierContext';
 
 interface PremiumSearchBarProps {
   onSearch: (query: string) => void;
@@ -54,6 +55,7 @@ export const PremiumSearchBar: React.FC<PremiumSearchBarProps> = ({
   onFocusChange
 }) => {
   const { isPremiumMode } = usePremiumMode();
+  const { reduceMotion, disableHeavyEffects } = usePerformanceTier();
   const activePlaceholders = isPremiumMode ? LUXURY_PLACEHOLDERS : PLACEHOLDERS;
   const activeTrending = isPremiumMode ? ['Signature Cakes', 'Chocolate', 'Celebration', 'Cheesecake'] : trendingSearches;
   const activeRecommendations = isPremiumMode
@@ -67,7 +69,14 @@ export const PremiumSearchBar: React.FC<PremiumSearchBarProps> = ({
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [isListening, setIsListening] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    };
+  }, []);
 
   // Load recent searches on mount
   useEffect(() => {
@@ -102,9 +111,16 @@ export const PremiumSearchBar: React.FC<PremiumSearchBarProps> = ({
     };
   }, [query, initialQuery, isFocused]);
 
-  // Animated Placeholder Typing Effect
+  // Animated Placeholder Typing Effect (paused when query exists, tab hidden, or reduced-motion)
   useEffect(() => {
-    let timeout: NodeJS.Timeout;
+    if (reduceMotion) {
+      setPlaceholderText(activePlaceholders[0] || '');
+      return;
+    }
+    if (query) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+
+    let timeout: ReturnType<typeof setTimeout>;
     const safeIdx = placeholderIndex % activePlaceholders.length;
     const target = activePlaceholders[safeIdx];
 
@@ -112,7 +128,7 @@ export const PremiumSearchBar: React.FC<PremiumSearchBarProps> = ({
       if (placeholderText.length < target.length) {
         timeout = setTimeout(() => {
           setPlaceholderText(target.slice(0, placeholderText.length + 1));
-        }, 50);
+        }, 55);
       } else {
         timeout = setTimeout(() => setIsTyping(false), 2000);
       }
@@ -120,7 +136,7 @@ export const PremiumSearchBar: React.FC<PremiumSearchBarProps> = ({
       if (placeholderText.length > 0) {
         timeout = setTimeout(() => {
           setPlaceholderText(placeholderText.slice(0, -1));
-        }, 30);
+        }, 35);
       } else {
         setPlaceholderIndex((prev) => (prev + 1) % activePlaceholders.length);
         setIsTyping(true);
@@ -128,7 +144,7 @@ export const PremiumSearchBar: React.FC<PremiumSearchBarProps> = ({
     }
 
     return () => clearTimeout(timeout);
-  }, [placeholderText, placeholderIndex, isTyping, activePlaceholders]);
+  }, [placeholderText, placeholderIndex, isTyping, activePlaceholders, reduceMotion, query]);
 
   // Keyboard shortcut listener
   useEffect(() => {
@@ -258,7 +274,8 @@ export const PremiumSearchBar: React.FC<PremiumSearchBarProps> = ({
                 onFocusChange?.(true);
               }}
               onBlur={() => {
-                setTimeout(() => {
+                if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                blurTimerRef.current = setTimeout(() => {
                   setIsFocused(false);
                   onFocusChange?.(false);
                 }, 200);
@@ -273,12 +290,14 @@ export const PremiumSearchBar: React.FC<PremiumSearchBarProps> = ({
             {/* Animated Placeholder Overlay */}
             {!query && (
               <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 pointer-events-none font-normal text-sm sm:text-base flex items-center gap-1 text-stone-400">
-                <span className="truncate">{placeholderText}</span>
-                <motion.div 
-                  animate={{ opacity: [1, 0] }}
-                  transition={{ repeat: Infinity, duration: 0.8 }}
-                  className="w-[2px] h-5 shrink-0 bg-[#E76A54]"
-                />
+                <span className="truncate">{placeholderText || activePlaceholders[0]}</span>
+                {!reduceMotion && (
+                  <motion.div 
+                    animate={{ opacity: [1, 0] }}
+                    transition={{ repeat: Infinity, duration: 0.8 }}
+                    className="w-[2px] h-5 shrink-0 bg-[#E76A54]"
+                  />
+                )}
               </div>
             )}
           </div>
@@ -353,11 +372,14 @@ export const PremiumSearchBar: React.FC<PremiumSearchBarProps> = ({
         <AnimatePresence>
           {isFocused && (
             <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
-              className="w-full backdrop-blur-2xl border-t overflow-hidden shadow-xl bg-white/98 border-stone-200/80 text-stone-900"
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              transition={{ duration: reduceMotion ? 0.1 : 0.22, ease: [0.23, 1, 0.32, 1] }}
+              className={cn(
+                'w-full border-t overflow-hidden shadow-xl bg-white/98 border-stone-200/80 text-stone-900',
+                !disableHeavyEffects && 'backdrop-blur-2xl'
+              )}
             >
               <div 
                 className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-6 max-h-[65vh] overflow-y-auto custom-scrollbar"
@@ -432,7 +454,7 @@ export const PremiumSearchBar: React.FC<PremiumSearchBarProps> = ({
                 <div className="space-y-5">
                   <div className="space-y-2.5">
                     <div className="flex items-center gap-1.5 text-[#E76A54]">
-                      <Sparkles size={14} className="animate-pulse" />
+                      <Sparkles size={14} className={reduceMotion ? '' : 'animate-pulse'} />
                       <h4 className="text-[10px] font-black uppercase tracking-[0.15em]">Smart Recommendations</h4>
                     </div>
                     <div className="space-y-1">

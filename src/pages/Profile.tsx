@@ -10,9 +10,8 @@ import {
   Share2, HeartHandshake, HelpCircle, Layout, Calendar,
   Sparkles as SparkleIcon, Instagram, Download, RotateCcw, ArrowLeft
 } from 'lucide-react';
-import { toPng } from 'html-to-image';
-import { StoryCard } from '../components/StoryCard';
 import { cn } from '../lib/utils';
+
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { supabase } from '../supabase';
@@ -39,215 +38,18 @@ import { toast } from 'react-hot-toast';
 
 import { rewardsService, BadgeConfig } from '../services/rewardsService';
 import { loyaltyService } from '../services/loyaltyService';
-import { BadgeUnlockModal } from '../components/BadgeUnlockModal';
 import { SecureFundsLockModal } from '../components/SecureFundsLockModal';
 import { AddFundsLockedModal } from '../components/AddFundsLockedModal';
-import { AccountDeletionModal } from '../components/AccountDeletionModal';
 import { GuestSessionManager } from '../core/guest/GuestSessionManager';
 import { ConfirmationModal } from '../components/ui/ConfirmationModal';
 import { LogOut as LucideLogOut } from 'lucide-react';
 import { SlideToLogout } from '../components/ui/SlideToLogout';
+import { GlowingAvatar, PremiumBadge, StatCard, LoyaltyProgressRing, SmartActionCard } from '../components/profile/ProfileWidgets';
 
-import { AvatarEditor } from '../components/AvatarEditor';
-import { createAvatar } from '@dicebear/core';
-import * as adventurer from '@dicebear/adventurer';
-
-// --- STYLIZED COMPONENTS ---
-const BAKERY_PROPS: any = {
-  croissant: '🥐',
-  cupcake: '🧁',
-  chef_hat: '👩‍🍳',
-  coffee_mug: '☕',
-  whisk: '🥣',
-  cake_slice: '🍰'
-};
-
-const GlowingAvatar = ({ src, name, svg, config, onEdit, avatarUrl }: { src: string; name: string; svg?: string; config?: any; onEdit?: () => void, avatarUrl?: string }) => {
-  const currentProp = config?.options?.bakeryTheme?.[0] || 'none';
-  const isAI = !!avatarUrl;
-  const [imgError, setImgError] = useState(false);
-
-  useEffect(() => {
-    setImgError(false);
-  }, [avatarUrl, src]);
-
-  const initials = name ? name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) : 'FB';
-  const finalImage = isAI ? avatarUrl : src;
-
-  return (
-    <div className="relative group perspective-1000">
-      {/* Animated Glowing Ring Backdrop */}
-      <div className="absolute -inset-2 bg-gradient-to-r from-orange-500 via-pink-500 to-amber-500 rounded-full blur-md opacity-75 group-hover:opacity-100 transition-all duration-700 animate-pulse" />
-      <div className="absolute -inset-1 bg-gradient-to-tr from-orange-400 via-amber-300 to-pink-500 rounded-full opacity-60 group-hover:scale-105 transition-transform duration-500" />
-
-      <motion.div 
-        animate={{ y: [0, -4, 0] }}
-        transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
-        whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.96 }}
-        onClick={onEdit}
-        className="relative w-28 h-28 sm:w-36 sm:h-36 md:w-40 md:h-40 rounded-full p-1 bg-gradient-to-br from-white via-amber-100 to-orange-200 overflow-hidden cursor-pointer shadow-2xl border-4 border-white/90 backdrop-blur-md"
-      >
-        {!imgError && finalImage ? (
-          <img 
-            src={finalImage} 
-            alt={name} 
-            className="w-full h-full object-cover rounded-full transition-transform duration-500 group-hover:scale-110"
-            referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
-          />
-        ) : svg ? (
-          <div 
-            className="w-full h-full scale-125 translate-y-3 rounded-full overflow-hidden"
-            dangerouslySetInnerHTML={{ __html: svg }}
-          />
-        ) : (
-          <div className="w-full h-full rounded-full bg-gradient-to-tr from-orange-600 via-amber-500 to-pink-600 flex items-center justify-center text-white font-black text-2xl sm:text-3xl md:text-4xl shadow-inner tracking-wider">
-            {initials}
-          </div>
-        )}
-        
-        {!isAI && currentProp !== 'none' && (
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-full pointer-events-none flex items-center justify-center">
-             <span className="text-3xl sm:text-4xl md:text-6xl drop-shadow-2xl animate-bounce-slow mt-12 sm:mt-16 mr-12 sm:mr-16">
-               {BAKERY_PROPS[currentProp]}
-             </span>
-          </div>
-        )}
-
-        <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px] flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 rounded-full">
-          <Camera size={20} className="text-white drop-shadow-lg mb-1 animate-bounce" />
-          <span className="text-[8px] sm:text-[9px] font-black uppercase text-white tracking-widest bg-orange-500/80 px-2 py-0.5 rounded-full border border-white/30">Edit Avatar</span>
-        </div>
-      </motion.div>
-    </div>
-  );
-};
-
-const PremiumBadge = ({ text, icon: Icon, color = 'bg-primary/10 text-primary border-primary/20' }: { text: string; icon: any; color?: string }) => (
-  <motion.div 
-    initial={{ scale: 0, opacity: 0 }}
-    animate={{ scale: 1, opacity: 1 }}
-    className={cn("px-3 sm:px-4 py-1.5 rounded-full flex items-center gap-1.5 sm:gap-2 border shadow-xs backdrop-blur-md shrink-0", color)}
-  >
-    <Icon size={13} className="shrink-0" />
-    <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider sm:tracking-widest whitespace-nowrap">{text}</span>
-  </motion.div>
-);
-
-const StatCard = ({ label, value, icon: Icon, color, delay, onClick }: { label: string; value: string | number; icon: any; color: string; delay: number; onClick?: () => void }) => (
-  <motion.div
-    initial={{ x: 30, opacity: 0 }}
-    animate={{ x: 0, opacity: 1 }}
-    transition={{ delay, type: 'spring', stiffness: 100 }}
-    whileHover={{ y: -4, scale: 1.02 }}
-    whileTap={{ scale: 0.98 }}
-    onClick={onClick}
-    className="min-w-[125px] sm:min-w-[160px] bg-white border border-stone-200/80 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 group cursor-pointer relative overflow-hidden shadow-xs hover:shadow-md hover:border-primary/40 transition-all shrink-0"
-  >
-    <div className={cn("absolute top-0 right-0 p-2 sm:p-4 opacity-5 group-hover:opacity-10 transition-all scale-125 md:scale-150 rotate-12 pointer-events-none", color)}>
-      <Icon className="w-8 h-8 sm:w-12 sm:h-12" />
-    </div>
-    <div className={cn("w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-stone-100 flex items-center justify-center mb-2 sm:mb-3 transition-transform group-hover:rotate-12", color)}>
-      <Icon className="w-4 h-4 sm:w-6 sm:h-6" />
-    </div>
-    <div className="min-w-0">
-      <h4 className="text-lg sm:text-2xl font-black text-stone-900 tracking-tight tabular-nums mb-0.5 sm:mb-1 truncate">{value}</h4>
-      <div className="flex items-center justify-between gap-1">
-        <p className="text-[9px] font-black uppercase tracking-[0.1em] sm:tracking-[0.15em] text-stone-500 group-hover:text-primary transition-colors truncate">{label}</p>
-        {label === 'Wallet' && onClick && (
-          <span className="text-[8px] bg-orange-50 text-primary border border-orange-200 px-1 py-0.5 rounded-full uppercase font-black tracking-wider leading-none shrink-0">
-            Lock
-          </span>
-        )}
-      </div>
-    </div>
-    <div className="absolute bottom-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-stone-200 to-transparent" />
-  </motion.div>
-);
-
-const LoyaltyProgressRing = ({ percentage }: { percentage: number }) => {
-  const radius = 60;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (percentage / 100) * circumference;
-
-  return (
-    <div className="relative flex items-center justify-center group">
-      <svg className="w-36 h-36 sm:w-48 sm:h-48 transform -rotate-90">
-        <circle
-          cx="72"
-          cy="72"
-          r={radius}
-          stroke="currentColor"
-          strokeWidth="10"
-          fill="transparent"
-          className="text-stone-100 sm:hidden"
-        />
-        <circle
-          cx="96"
-          cy="96"
-          r="70"
-          stroke="currentColor"
-          strokeWidth="12"
-          fill="transparent"
-          className="text-stone-100 hidden sm:block"
-        />
-        <motion.circle
-          initial={{ strokeDashoffset: circumference }}
-          animate={{ strokeDashoffset: offset }}
-          transition={{ duration: 2, ease: "easeOut" }}
-          cx="72"
-          cy="72"
-          r={radius}
-          stroke="currentColor"
-          strokeWidth="10"
-          fill="transparent"
-          strokeDasharray={circumference}
-          className="text-primary drop-shadow-[0_2px_8px_rgba(231,106,84,0.3)] sm:hidden"
-        />
-        <motion.circle
-          initial={{ strokeDashoffset: 2 * Math.PI * 70 }}
-          animate={{ strokeDashoffset: (2 * Math.PI * 70) - (percentage / 100) * (2 * Math.PI * 70) }}
-          transition={{ duration: 2, ease: "easeOut" }}
-          cx="96"
-          cy="96"
-          r="70"
-          stroke="currentColor"
-          strokeWidth="12"
-          fill="transparent"
-          strokeDasharray={2 * Math.PI * 70}
-          className="text-primary drop-shadow-[0_2px_8px_rgba(231,106,84,0.3)] hidden sm:block"
-        />
-      </svg>
-      <div className="absolute flex flex-col items-center">
-        <Crown size={26} className="text-amber-500 animate-bounce mb-1 sm:w-8 sm:h-8" />
-        <span className="text-2xl sm:text-3xl font-black text-stone-900">{percentage}%</span>
-        <span className="text-[8px] sm:text-[9px] font-black uppercase text-stone-500 tracking-widest">To Platinum</span>
-      </div>
-    </div>
-  );
-};
-
-const SmartActionCard = ({ label, icon: Icon, onClick, color = 'bg-white' }: { label: string; icon: any; onClick?: () => void; color?: string }) => (
-  <motion.button
-    whileHover={{ scale: 1.02 }}
-    whileTap={{ scale: 0.98 }}
-    onClick={onClick}
-    className={cn(
-      "relative p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl bg-white border border-stone-200/80 shadow-xs hover:shadow-md hover:border-primary/40 flex flex-col items-center justify-center gap-2 sm:gap-3 transition-all group overflow-hidden cursor-pointer w-full min-w-0",
-      color
-    )}
-  >
-    <div className="absolute inset-0 bg-gradient-to-br from-orange-50/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-stone-100 flex items-center justify-center text-stone-600 group-hover:text-primary group-hover:bg-orange-50 transition-all group-hover:scale-110 shrink-0">
-      <Icon className="w-5 h-5 sm:w-6 sm:h-6" />
-    </div>
-    <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-[0.05em] sm:tracking-[0.1em] text-stone-700 group-hover:text-stone-900 transition-colors text-center truncate w-full px-0.5">{label}</span>
-    <div className="absolute -bottom-4 -right-4 text-stone-900/[0.03] group-hover:text-primary/[0.06] transition-colors pointer-events-none">
-      <Icon className="w-14 h-14 md:w-20 md:h-20" />
-    </div>
-  </motion.button>
-);
+const BadgeUnlockModal = React.lazy(() => import('../components/BadgeUnlockModal').then(m => ({ default: m.BadgeUnlockModal })));
+const AccountDeletionModal = React.lazy(() => import('../components/AccountDeletionModal').then(m => ({ default: m.AccountDeletionModal })));
+const AvatarEditor = React.lazy(() => import('../components/AvatarEditor').then(m => ({ default: m.AvatarEditor })));
+const ShareStoryModal = React.lazy(() => import('../components/profile/ShareStoryModal'));
 
 export const Profile: React.FC = () => {
   const { user: authUser, isGuest, loading: authLoading, openAuthModal, logout, refreshProfile } = useAuth();
@@ -718,7 +520,7 @@ export const Profile: React.FC = () => {
     try {
       // Short delay to ensure any dynamic assets are ready
       await new Promise(resolve => setTimeout(resolve, 300));
-      
+      const { toPng } = await import('html-to-image');
       const dataUrl = await toPng(storyRef.current, {
         quality: 0.95,
         pixelRatio: 2,
@@ -899,6 +701,29 @@ export const Profile: React.FC = () => {
     }
   };
 
+  const [dynamicAvatarSvg, setDynamicAvatarSvg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const cfg = userData?.avatar_config;
+    if (!cfg || userData?.avatar_url) {
+      setDynamicAvatarSvg(null);
+      return;
+    }
+    Promise.all([
+      import('@dicebear/core'),
+      import('@dicebear/adventurer')
+    ]).then(([{ createAvatar }, adventurer]) => {
+      if (!active) return;
+      const svg = createAvatar(adventurer, {
+        seed: cfg.seed,
+        ...cfg.options
+      }).toString();
+      setDynamicAvatarSvg(svg);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [userData?.avatar_config, userData?.avatar_url]);
+
   const user = {
     name: userData?.full_name || authUser?.displayName || (isGuest ? 'Guest User' : 'User'),
     email: authUser?.email || (isGuest ? 'Guest Session' : 'No email provided'),
@@ -908,10 +733,7 @@ export const Profile: React.FC = () => {
     avatar: userData?.avatar_url || (userData?.avatar_config ? `https://api.dicebear.com/7.x/adventurer/svg?seed=${userData.avatar_config.seed}${Object.entries(userData.avatar_config.options || {}).map(([k, v]) => `&${k}=${Array.isArray(v) ? v[0] : v}`).join('')}` : authUser?.photoURL) || `https://ui-avatars.com/api/?name=${encodeURIComponent(userData?.full_name || authUser?.displayName || (isGuest ? 'Guest' : 'User'))}&background=f97316&color=fff`,
     avatarConfig: userData?.avatar_config,
     aiUsageStats: userData?.ai_usage_stats || { count: userData?.avatar_generation_count || 0, month: new Date().getMonth() },
-    avatarSvg: userData?.avatar_config ? createAvatar(adventurer, {
-      seed: userData.avatar_config.seed,
-      ...userData.avatar_config.options
-    }).toString() : null
+    avatarSvg: dynamicAvatarSvg
   };
 
   const getStatusColor = (status: string) => {
@@ -2040,12 +1862,16 @@ export const Profile: React.FC = () => {
 
       {/* ThemeSettingsPanel removed */}
       
-      <BadgeUnlockModal 
-        isOpen={showUnlockModal}
-        onClose={() => setShowUnlockModal(false)}
-        tierName={newTierName}
-        themeColor={badgeConfigs.find(c => c.tierName === newTierName)?.themeColor}
-      />
+      {showUnlockModal && (
+        <React.Suspense fallback={null}>
+          <BadgeUnlockModal 
+            isOpen={showUnlockModal}
+            onClose={() => setShowUnlockModal(false)}
+            tierName={newTierName}
+            themeColor={badgeConfigs.find(c => c.tierName === newTierName)?.themeColor}
+          />
+        </React.Suspense>
+      )}
 
       <SecureFundsLockModal
         isOpen={isFundsLockOpen}
@@ -2060,138 +1886,50 @@ export const Profile: React.FC = () => {
         onClose={() => setIsAddFundsLockOpen(false)}
       />
 
-      <AccountDeletionModal
-        isOpen={isAccountDeletionModalOpen}
-        onClose={() => setIsAccountDeletionModalOpen(false)}
-        onDeletionSuccess={() => {
-          setIsAccountDeletionModalOpen(false);
-          navigate('/');
-        }}
-      />
-
-      <AvatarEditor 
-        isOpen={isAvatarEditorOpen}
-        onClose={() => setIsAvatarEditorOpen(false)}
-        onSave={handleSaveAvatar}
-        user={userData}
-        initialConfig={{
-          seed: userData?.avatar_config?.seed || user.avatarConfig?.seed,
-          options: userData?.avatar_config?.options || user.avatarConfig?.options,
-          aiUsageStats: userData?.ai_usage_stats || user.aiUsageStats
-        }}
-      />
-
-      {/* Share Story Modal */}
-      <AnimatePresence>
-        {isShareModalOpen && (
-          <div className="fixed inset-0 z-[250] flex items-center justify-center p-4">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsShareModalOpen(false)}
-              className="absolute inset-0 bg-stone-950/60 backdrop-blur-md"
-            />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="relative w-full max-w-lg bg-white border border-stone-200/90 rounded-[2.5rem] shadow-2xl p-6 sm:p-8 overflow-hidden"
-            >
-              <div className="relative z-10 space-y-6 sm:space-y-8">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-2xl sm:text-3xl font-black text-stone-900 tracking-tight">Share to Story</h3>
-                    <p className="text-xs text-stone-500 font-black uppercase tracking-[0.2em] mt-1">Select Card Style</p>
-                  </div>
-                  <button 
-                    onClick={() => setIsShareModalOpen(false)} 
-                    className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-stone-100 hover:bg-stone-200 flex items-center justify-center text-stone-600 hover:text-stone-900 transition-colors cursor-pointer"
-                  >
-                    <X size={22} />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:gap-4">
-                  {(['avatar', 'rank', 'personality'] as const).map((type) => (
-                    <button
-                      key={type}
-                      onClick={() => setShareType(type)}
-                      className={cn(
-                        "p-4 sm:p-5 rounded-2xl border transition-all flex items-center justify-between group cursor-pointer",
-                        shareType === type ? "bg-orange-50/80 border-[#E76A54]" : "bg-stone-50 border-stone-200/80 hover:bg-stone-100"
-                      )}
-                    >
-                      <div className="flex items-center gap-3.5 sm:gap-4">
-                        <div className={cn(
-                          "w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105",
-                          shareType === type ? "bg-[#E76A54] text-white" : "bg-white text-stone-600 border border-stone-200"
-                        )}>
-                          {type === 'avatar' && <User size={20} />}
-                          {type === 'rank' && <Crown size={20} />}
-                          {type === 'personality' && <Sparkles size={20} />}
-                        </div>
-                        <div className="text-left">
-                          <p className="text-sm font-bold uppercase tracking-wider text-stone-900">
-                            {type === 'avatar' ? 'Foodie Identity' : type === 'rank' ? 'Loyalty Progress' : 'AI Food Personality'}
-                          </p>
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
-                            9:16 Instagram Ready
-                          </p>
-                        </div>
-                      </div>
-                      <ChevronRight size={18} className={cn(shareType === type ? "text-primary" : "text-stone-400")} />
-                    </button>
-                  ))}
-                </div>
-
-                <Button
-                  onClick={handleShareStory}
-                  disabled={isSharing}
-                  variant="primary"
-                  className="w-full py-4 sm:py-5 rounded-2xl text-xs sm:text-sm font-black tracking-wider uppercase shadow-md shadow-orange-500/20 cursor-pointer"
-                >
-                  {isSharing ? (
-                    <div className="flex items-center justify-center gap-3">
-                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      GENERATING...
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-center gap-2.5">
-                      <Instagram size={18} />
-                      GENERATE & SHARE
-                    </div>
-                  )}
-                </Button>
-                
-                <p className="text-[10px] text-center text-stone-500 font-bold uppercase tracking-widest leading-relaxed">
-                  Generates a vertical card <br /> perfect for Instagram Stories.
-                </p>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Off-screen story card for rendering */}
-      <div className="fixed -left-[2000px] top-0 pointer-events-none" aria-hidden="true">
-        <div ref={storyRef}>
-          <StoryCard 
-            user={{
-              name: user.name,
-              avatar: user.avatar,
-              avatar_url: user.avatar_url,
-              avatarSvg: user.avatarSvg,
-              vibe: userData?.avatar_vibe,
-              title: userData?.title,
-              level: Math.floor((userData?.points || 0) / 100) + 1,
-              points: userData?.points || 0,
-              tier: userData?.badge_tier || 'Foodie Starter'
+      {isAccountDeletionModalOpen && (
+        <React.Suspense fallback={null}>
+          <AccountDeletionModal
+            isOpen={isAccountDeletionModalOpen}
+            onClose={() => setIsAccountDeletionModalOpen(false)}
+            onDeletionSuccess={() => {
+              setIsAccountDeletionModalOpen(false);
+              navigate('/');
             }}
-            type={shareType}
           />
-        </div>
-      </div>
+        </React.Suspense>
+      )}
+
+      {isAvatarEditorOpen && (
+        <React.Suspense fallback={null}>
+          <AvatarEditor 
+            isOpen={isAvatarEditorOpen}
+            onClose={() => setIsAvatarEditorOpen(false)}
+            onSave={handleSaveAvatar}
+            user={userData}
+            initialConfig={{
+              seed: userData?.avatar_config?.seed || user.avatarConfig?.seed,
+              options: userData?.avatar_config?.options || user.avatarConfig?.options,
+              aiUsageStats: userData?.ai_usage_stats || user.aiUsageStats
+            }}
+          />
+        </React.Suspense>
+      )}
+
+      {isShareModalOpen && (
+        <React.Suspense fallback={null}>
+          <ShareStoryModal
+            isOpen={isShareModalOpen}
+            onClose={() => setIsShareModalOpen(false)}
+            shareType={shareType}
+            onShareTypeChange={setShareType}
+            isSharing={isSharing}
+            onShare={handleShareStory}
+            storyRef={storyRef}
+            user={user}
+            userData={userData}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

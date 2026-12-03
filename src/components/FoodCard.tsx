@@ -1,4 +1,4 @@
-import React, { useState, useEffect, memo } from 'react';
+import React, { useState, useEffect, useRef, memo } from 'react';
 import { Star, Plus, Minus, Zap, ShoppingCart, Check, Heart, Share2, Sparkles } from 'lucide-react';
 import { FoodItem } from '../types';
 import { useCartActions, useCartState } from '../context/CartContext';
@@ -8,8 +8,6 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { cn } from '../lib/utils';
 import toast from 'react-hot-toast';
 
-import { FrostyAnimation } from './LottiePlayer';
-import { LOTTIE_ANIMATIONS } from '../constants/animations';
 import { useAppConfig } from '../hooks/useAppConfig';
 import { toggleWishlist, checkIfWishlisted } from '../services/wishlistService';
 
@@ -18,6 +16,7 @@ import { preloadRoute } from '../utils/preload';
 import { isProductPremium } from '../utils/productModeFilter';
 import { LuxuryCrownIcon } from './ui/LuxuryCrownIcon';
 import { usePremiumMode } from '../context/PremiumModeContext';
+import { usePerformanceTier } from '../context/PerformanceTierContext';
 
 interface FoodCardProps {
   item: FoodItem;
@@ -43,24 +42,38 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
   const [showSuccess, setShowSuccess] = useState(false);
   const { isOrderingOpen, isPickupOnly } = useAppConfig();
   const { isPremiumMode } = usePremiumMode();
+  const { specs: perfSpecs, reduceMotion, disableHeavyEffects } = usePerformanceTier();
   const [isLiked, setIsLiked] = useState(false);
   const [isWishlisting, setIsWishlisting] = useState(false);
+  const flyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const buyNowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (flyTimerRef.current) clearTimeout(flyTimerRef.current);
+      if (buyNowTimerRef.current) clearTimeout(buyNowTimerRef.current);
+    };
+  }, []);
 
   const cartItem = cart.find((c) => c.id === item.id);
   const inCartQuantity = cartItem ? cartItem.quantity : 0;
 
   useEffect(() => {
+    let active = true;
     const fetchWishlistStatus = async () => {
       if (user && item.id) {
         try {
           const liked = await checkIfWishlisted(user.uid, item.id);
-          setIsLiked(liked);
+          if (active) setIsLiked(liked);
         } catch (error) {
           // Fail silently for status check
         }
       }
     };
     fetchWishlistStatus();
+    return () => {
+      active = false;
+    };
   }, [user?.uid, item.id]);
 
   const handleToggleWishlist = async (e: React.MouseEvent) => {
@@ -146,7 +159,8 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
       navigator.vibrate(15);
     }
     toast.success(`${item.name} added to cart!`, { id: `cart-${item.id}`, duration: 2000 });
-    setTimeout(() => {
+    if (flyTimerRef.current) clearTimeout(flyTimerRef.current);
+    flyTimerRef.current = setTimeout(() => {
       setIsFlying(false);
       setShowSuccess(false);
     }, 1200);
@@ -183,46 +197,33 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
       }
     });
 
-    setTimeout(() => {
+    if (buyNowTimerRef.current) clearTimeout(buyNowTimerRef.current);
+    buyNowTimerRef.current = setTimeout(() => {
       navigate('/checkout', { state: { fromBuyNow: true } });
     }, 400);
   };
 
-  const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+  const isTouchDevice = perfSpecs.isTouchDevice;
   const itemIsPremium = isProductPremium(item);
   const isEverydayPremiumHighlight = !isPremiumMode && itemIsPremium;
 
   return (
       <div className="relative group">
-        {isEverydayPremiumHighlight && (
+        {isEverydayPremiumHighlight && !disableHeavyEffects && (
           <div
             aria-hidden="true"
             className={cn(
-              'pointer-events-none absolute -inset-[3px] bg-gradient-to-br from-[#9B7737]/55 via-[#F4D99A]/90 to-[#D8B56D]/60 blur-[8px] animate-premium-glow group-hover:opacity-100 transition-opacity duration-500',
+              'pointer-events-none absolute -inset-[3px] bg-gradient-to-br from-[#9B7737]/55 via-[#F4D99A]/90 to-[#D8B56D]/60 blur-[8px] transition-opacity duration-500 group-hover:opacity-100',
+              !reduceMotion && 'animate-premium-glow',
               variant === 'compact' ? 'rounded-2xl' : 'rounded-3xl'
             )}
           />
         )}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={isFlying ? {
-            scale: [1, 0.96, 1.03, 1],
-            rotate: [0, -1.2, 1.2, 0],
-          } : { opacity: 1, y: 0, scale: 1 }}
-          whileHover={!isTouchDevice ? { 
-            y: -6, 
-            scale: 1.02,
-          } : undefined}
-          transition={isFlying ? {
-            duration: 0.5,
-            ease: "easeInOut"
-          } : { 
-            type: "spring", 
-            stiffness: 300, 
-            damping: 24 
-          }}
+        <div
           className={cn(
-            "relative overflow-hidden transition-all duration-300 cursor-pointer card-contain",
+            "relative overflow-hidden transition-all duration-300 cursor-pointer card-contain transform-gpu",
+            !isTouchDevice && !reduceMotion && "hover:-translate-y-1.5 hover:scale-[1.02]",
+            isFlying && !reduceMotion && "scale-[0.97]",
             isEverydayPremiumHighlight
               ? "bg-gradient-to-b from-[#FFFDF7] via-white to-[#FFF9EB]/55 border-2 border-[#D8B56D] ring-2 ring-[#F4D99A]/65 shadow-[0_8px_28px_rgba(216,181,109,0.34),0_0_20px_rgba(244,217,154,0.32)] hover:shadow-[0_14px_40px_rgba(216,181,109,0.5),0_0_26px_rgba(244,217,154,0.48)]"
               : itemIsPremium
@@ -253,7 +254,7 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
               className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
               triggerClassName="w-full h-full"
             />
-            {isEverydayPremiumHighlight && (
+            {isEverydayPremiumHighlight && !disableHeavyEffects && !reduceMotion && (
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-[#FFF3D1]/35 to-transparent animate-premium-sheen z-[5]"
@@ -262,25 +263,25 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
             <div className="absolute inset-0 bg-gradient-to-t from-stone-900/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
           
           <div className="absolute top-3.5 right-3.5 flex flex-col gap-1.5 z-10">
-            <div className="bg-white/95 backdrop-blur-sm border border-stone-200/90 px-2.5 py-1 rounded-xl flex items-center space-x-1 shadow-xs">
+            <div className="bg-white/95 border border-stone-200/90 px-2.5 py-1 rounded-xl flex items-center space-x-1 shadow-xs">
               <Star size={13} className="text-amber-500 fill-amber-500" />
               <span className="text-xs font-bold text-stone-800">{item.rating}</span>
             </div>
             
-            <motion.button
-              whileTap={{ scale: 0.9 }}
+            <button
+              type="button"
               onClick={handleToggleWishlist}
               className={cn(
-                "w-8 h-8 rounded-xl flex items-center justify-center transition-all bg-white/95 backdrop-blur-sm border border-stone-200/90 shadow-xs cursor-pointer",
+                "w-8 h-8 rounded-xl flex items-center justify-center transition-all active:scale-90 bg-white/95 border border-stone-200/90 shadow-xs cursor-pointer",
                 isLiked ? "text-red-500 fill-red-500" : "text-stone-600 hover:text-red-500"
               )}
               aria-label="Wishlist"
             >
-              <Heart size={15} fill={isLiked ? "currentColor" : "none"} className={isWishlisting ? 'animate-pulse' : ''} />
-            </motion.button>
+              <Heart size={15} fill={isLiked ? "currentColor" : "none"} className={isWishlisting && !reduceMotion ? 'animate-pulse' : ''} />
+            </button>
 
-            <motion.button
-              whileTap={{ scale: 0.9 }}
+            <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 const url = `${window.location.origin}/product/${item.id}`;
@@ -293,18 +294,18 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
                   }
                 });
               }}
-              className="w-8 h-8 rounded-xl flex items-center justify-center bg-white/95 backdrop-blur-sm border border-stone-200/90 text-stone-600 hover:text-orange-600 transition-all shadow-xs cursor-pointer"
+              className="w-8 h-8 rounded-xl flex items-center justify-center bg-white/95 border border-stone-200/90 text-stone-600 hover:text-orange-600 transition-all active:scale-90 shadow-xs cursor-pointer"
               title="Copy Link"
               aria-label="Share"
             >
               <Share2 size={14} />
-            </motion.button>
+            </button>
           </div>
 
           <div className="absolute top-3.5 left-3.5 flex flex-col gap-1.5 z-10">
             {itemIsPremium ? (
               <span className="relative overflow-hidden bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] text-[#1c1917] text-[9px] font-black px-3 py-1 rounded-lg uppercase tracking-[0.14em] shadow-[0_0_14px_rgba(216,181,109,0.75)] flex items-center gap-1 border border-[#FFF3D1]/70">
-                {isEverydayPremiumHighlight && (
+                {isEverydayPremiumHighlight && !disableHeavyEffects && !reduceMotion && (
                   <span
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent animate-premium-sheen"
@@ -324,14 +325,12 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
               </span>
             )}
             {isAiRecommended && (
-              <motion.div
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
+              <div
                 className="bg-stone-900/90 text-amber-300 border border-amber-400/40 text-[8px] font-extrabold px-2.5 py-1 rounded-lg uppercase tracking-wider shadow-xs flex items-center gap-1"
               >
-                <Sparkles size={10} className="animate-pulse text-amber-300" />
+                <Sparkles size={10} className={cn('text-amber-300', !reduceMotion && 'animate-pulse')} />
                 AI Pick
-              </motion.div>
+              </div>
             )}
           </div>
 
@@ -533,7 +532,7 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
           )}
         </div>
       </div>
-    </motion.div>
+    </div>
     </div>
   );
 });

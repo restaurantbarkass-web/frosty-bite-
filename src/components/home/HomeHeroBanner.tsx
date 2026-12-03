@@ -7,6 +7,9 @@ import { BannerService } from '../../services/BannerService';
 import { CampaignService } from '../../services/CampaignService';
 import { PromotionalCampaign } from '../../types';
 import { supabase } from '../../supabase';
+import { CacheManager } from '../../core/cache/CacheManager';
+import { CacheKeys, CacheNamespace } from '../../core/cache/CacheKeys';
+import { usePerformanceTier } from '../../context/PerformanceTierContext';
 import toast from 'react-hot-toast';
 
 interface FallbackSlide {
@@ -132,6 +135,7 @@ const slideVariants = {
 };
 
 export const HomeHeroBanner: React.FC<HomeHeroBannerProps> = ({ onOrderNow }) => {
+  const { reduceMotion } = usePerformanceTier();
   const [backendBanners, setBackendBanners] = useState<Banner[]>([]);
   const [campaigns, setCampaigns] = useState<PromotionalCampaign[]>([]);
   const [[currentSlide, direction], setSlide] = useState<[number, number]>([0, 1]);
@@ -165,25 +169,29 @@ export const HomeHeroBanner: React.FC<HomeHeroBannerProps> = ({ onOrderNow }) =>
   }, []);
 
   useEffect(() => {
-    fetchBannersAndCampaigns();
+    let mounted = true;
+    const loadSafely = async () => {
+      if (!mounted) return;
+      await fetchBannersAndCampaigns();
+    };
+    loadSafely();
 
-    const channel = supabase
-      .channel('home_hero_banners_realtime')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'banners' },
-        () => {
-          fetchBannersAndCampaigns();
-        }
-      )
-      .subscribe();
+    // Listen to centralized RealtimeManager banner cache invalidations instead of opening duplicate channels
+    const unsubBannerCache = CacheManager.subscribe(
+      CacheKeys.BANNERS,
+      CacheNamespace.STORE,
+      () => {
+        if (mounted) loadSafely();
+      }
+    );
 
     const unsubCampaigns = CampaignService.subscribeToCampaigns(() => {
-      fetchBannersAndCampaigns();
+      if (mounted) loadSafely();
     });
 
     return () => {
-      supabase.removeChannel(channel);
+      mounted = false;
+      unsubBannerCache();
       unsubCampaigns();
     };
   }, [fetchBannersAndCampaigns]);
@@ -256,16 +264,17 @@ export const HomeHeroBanner: React.FC<HomeHeroBannerProps> = ({ onOrderNow }) =>
     });
   }, [slideCount]);
 
-  // Auto-scroll slides every 2 SECONDS and seamlessly LOOP
+  // Auto-scroll slides (paused when hidden or reduced motion is active)
   useEffect(() => {
-    if (isPaused || slideCount <= 1) return;
+    if (isPaused || slideCount <= 1 || reduceMotion) return;
     
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       paginate(1);
-    }, 2000); // 2 seconds auto-slide loop
+    }, 3500);
 
     return () => clearInterval(timer);
-  }, [isPaused, slideCount, paginate]);
+  }, [isPaused, slideCount, paginate, reduceMotion]);
 
   // Ensure currentSlide is within bounds if slide count changes
   useEffect(() => {

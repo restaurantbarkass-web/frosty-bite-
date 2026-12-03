@@ -30,7 +30,6 @@ import {
 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import confetti from 'canvas-confetti';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../supabase';
@@ -53,10 +52,13 @@ import { useNotifications } from '../context/NotificationContext';
 import { OptimizedImage } from '../components/ui/OptimizedImage';
 import { playErrorShakeSound, playSuccessChime } from '../utils/soundEffects';
 
-import { MapSelector } from '../components/MapSelector';
+const MapSelector = React.lazy(() => import('../components/MapSelector').then(m => ({ default: m.MapSelector })));
 import { GooglePlacesAutocomplete } from '../components/GooglePlacesAutocomplete';
 import { DeliveryDatePicker, DeliveryScheduleData } from '../components/DeliveryDatePicker';
 import { SwipeToConfirm } from '../components/checkout/SwipeToConfirm';
+import { CakeInscriptionCard, CAKE_OCCASIONS } from '../components/checkout/CakeInscriptionCard';
+import { OrderSummarySidebar } from '../components/checkout/OrderSummarySidebar';
+export { CAKE_OCCASIONS };
 import { safeTrim, safeTrimLowerCase } from '../utils/string';
 import { geocode } from '../lib/geocoder';
 import { GuestSessionManager } from '../core/guest/GuestSessionManager';
@@ -69,15 +71,6 @@ export const DELIVERY_TIME_SLOTS = [
   { id: 'night', label: 'Night', range: '06:00 PM - 09:00 PM', icon: '🌙', hint: 'Dinner & Cake Cutting' },
   { id: 'midnight', label: 'Midnight Surprise', range: '11:00 PM - 12:00 AM', icon: '🎂', hint: 'Midnight Celebration' },
   { id: 'custom', label: 'Specific Time', range: 'Choose Exact Time', icon: '⏱️', hint: 'Exact Hour & Minute' },
-];
-
-export const CAKE_OCCASIONS = [
-  { id: 'Birthday', label: 'Birthday 🎂' },
-  { id: 'Anniversary', label: 'Anniversary 💍' },
-  { id: 'Party', label: 'Party / Gathering 🎉' },
-  { id: 'Congratulations', label: 'Congratulations 🎓' },
-  { id: 'Farewell', label: 'Farewell ✈️' },
-  { id: 'Just Cravings', label: 'Sweet Cravings 😋' },
 ];
 
 export const Checkout: React.FC = () => {
@@ -675,12 +668,16 @@ export const Checkout: React.FC = () => {
       }
 
       try {
-        confetti({
-          particleCount: 150,
-          spread: 70,
-          origin: { y: 0.6 },
-          colors: ['#F97316', '#FFFFFF', '#DBEAFE']
-        });
+        import('canvas-confetti')
+          .then(({ default: confetti }) => {
+            confetti({
+              particleCount: 150,
+              spread: 70,
+              origin: { y: 0.6 },
+              colors: ['#F97316', '#FFFFFF', '#DBEAFE']
+            });
+          })
+          .catch(() => {});
       } catch (e) {}
 
       setCouponCode('');
@@ -1647,119 +1644,16 @@ export const Checkout: React.FC = () => {
                 />
               </div>
 
-              {/* Cake Inscription & Celebration Card (Active for both Delivery & Store Pickup) */}
-              <div className="pt-4 border-t border-stone-100 text-left space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-stone-700 uppercase tracking-wider flex items-center gap-1.5">
-                    <Cake size={14} className="text-[#E76A54]" /> Cake Message & Celebration (Optional)
-                  </label>
-                  <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                    Free Customization
-                  </span>
-                </div>
-
-                {/* Occasion chips */}
-                <div className="space-y-1.5">
-                  <span className="text-[10px] font-bold text-stone-500 uppercase tracking-wider block">Select Occasion</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {CAKE_OCCASIONS.map((occ) => {
-                      const isSelected = cakeOccasion === occ.id;
-                      return (
-                        <button
-                          key={occ.id}
-                          type="button"
-                          onClick={() => setCakeOccasion(occ.id)}
-                          className={cn(
-                            "px-3 py-1.5 rounded-xl text-[11px] font-bold uppercase tracking-wider border transition-all cursor-pointer",
-                            isSelected
-                              ? "bg-[#E76A54] text-white border-[#E76A54] shadow-xs"
-                              : "bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100 hover:text-stone-900"
-                          )}
-                        >
-                          {occ.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Cake Inscription Input */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">
-                      Text to Write on Cake
-                    </span>
-                    <span className="text-[10px] font-mono font-bold text-stone-400">
-                      {cakeMessage.length}/50
-                    </span>
-                  </div>
-                  <input
-                    type="text"
-                    maxLength={50}
-                    placeholder='e.g. "Happy 25th Birthday Sarah! 💖"'
-                    value={cakeMessage}
-                    onChange={(e) => setCakeMessage(e.target.value)}
-                    className="w-full h-11 px-4 rounded-xl bg-stone-50 border border-stone-200 text-stone-900 placeholder:text-stone-400 text-xs focus:bg-white focus:outline-none focus:border-[#E76A54] transition-all font-semibold"
-                  />
-                  
-                  {/* Quick Message Suggestion chips */}
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {['Happy Birthday 🎉', 'Happy Anniversary 💍', 'Best Wishes ✨', 'Congratulations 🎓'].map((msg) => (
-                      <button
-                        key={msg}
-                        type="button"
-                        onClick={() => setCakeMessage(msg)}
-                        className="px-2.5 py-1 bg-stone-100 hover:bg-stone-200 border border-stone-200 rounded-lg text-[10px] font-medium text-stone-600 hover:text-stone-900 transition-colors cursor-pointer"
-                      >
-                        + {msg}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Candle and knife complement check */}
-                <label className="flex items-center gap-3 p-3.5 rounded-xl bg-stone-50 border border-stone-200 hover:bg-stone-100/80 transition-colors cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={includeCandleKnife}
-                    onChange={(e) => setIncludeCandleKnife(e.target.checked)}
-                    className="w-4 h-4 rounded text-[#E76A54] focus:ring-[#E76A54] border-stone-300 bg-white accent-[#E76A54] cursor-pointer"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-stone-800 uppercase tracking-wide">
-                      Include Free Birthday Candles & Cutting Knife 🕯️🔪
-                    </p>
-                    <p className="text-[10px] text-stone-500 font-medium mt-0.5">
-                      Complimentary accessory pack with your cake order
-                    </p>
-                  </div>
-                </label>
-
-                {/* Live Inscription Tag Preview */}
-                {cakeMessage.trim() && (
-                  <div className="p-3 bg-[#E76A54]/10 border border-[#E76A54]/20 rounded-xl space-y-0.5">
-                    <p className="text-[10px] font-bold text-[#E76A54] uppercase tracking-wider">
-                      🎂 Cake Inscription Preview
-                    </p>
-                    <p className="text-xs font-serif italic text-stone-900 font-medium">
-                      "{cakeMessage.trim()}"
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-1.5 pt-2 border-t border-stone-100">
-                <label className="text-xs font-bold text-stone-700 uppercase tracking-wider ml-1">
-                  Order Notes (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Anything else we should know? (e.g. deliver after 5 PM, ring bell twice)"
-                  className="w-full bg-stone-50 border border-stone-200 focus:border-[#E76A54] focus:bg-white focus:outline-none p-3.5 rounded-2xl transition-all font-medium text-stone-900 placeholder:text-stone-400 text-xs resize-none"
-                  value={formData.notes}
-                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                />
-              </div>
+              <CakeInscriptionCard
+                cakeOccasion={cakeOccasion}
+                onCakeOccasionChange={setCakeOccasion}
+                cakeMessage={cakeMessage}
+                onCakeMessageChange={setCakeMessage}
+                includeCandleKnife={includeCandleKnife}
+                onIncludeCandleKnifeChange={setIncludeCandleKnife}
+                notes={formData.notes}
+                onNotesChange={(notes) => setFormData({ ...formData, notes })}
+              />
             </div>
 
             {/* Workflow B: Minimum Purchase Mystery Gift Card */}
@@ -2017,123 +1911,22 @@ export const Checkout: React.FC = () => {
           </form>
 
           {/* Order Summary Sidebar */}
-          <div className="lg:col-span-4 space-y-6">
-            <div className="bg-white rounded-3xl border border-stone-200/80 p-6 md:p-7 shadow-xs space-y-5 lg:sticky lg:top-24">
-              <div className="flex items-center justify-between border-b border-stone-100 pb-4">
-                <h3 className="text-base font-bold text-stone-900 flex items-center gap-2">
-                  Order Summary
-                </h3>
-                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600">
-                  {cart.length} {cart.length === 1 ? 'item' : 'items'}
-                </span>
-              </div>
-
-              <div className="space-y-3.5 max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
-                {cart.map((item) => (
-                  <div key={item.id} className="flex gap-3.5 items-center group">
-                    <div className="w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-stone-100 bg-stone-50">
-                      <OptimizedImage src={item.image} alt={item.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <h4 className="text-xs font-bold text-stone-900 truncate">{item.name}</h4>
-                        {appliedCoupon?.eligible_product_ids?.includes(item.id) && (
-                          <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-800 text-[9px] font-bold rounded">
-                            Offer Item
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-stone-500 font-medium">Qty: {item.quantity}</p>
-                      <p className="text-xs font-bold text-[#E76A54] mt-0.5">₹{item.price * item.quantity}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-4 border-t border-stone-100 space-y-2.5">
-                <div className="flex justify-between items-center text-xs font-medium text-stone-600">
-                  <span>Subtotal</span>
-                  <span className="font-semibold text-stone-900">₹{subtotal}</span>
-                </div>
-                {appliedCoupon && (
-                  <div className="space-y-0.5">
-                    <div className="flex justify-between items-center text-xs font-semibold text-emerald-600">
-                      <span>Discount ({appliedCoupon.code}{appliedCoupon.campaign_title ? ` • ${appliedCoupon.campaign_title}` : ''})</span>
-                      <span>-₹{discountAmount}</span>
-                    </div>
-                    {appliedCoupon.eligible_product_ids && appliedCoupon.eligible_product_ids.length > 0 && (
-                      <p className="text-[10px] text-stone-400 text-left">
-                        * Applied strictly to eligible campaign items in your cart
-                      </p>
-                    )}
-                  </div>
-                )}
-                <div className="flex justify-between items-center text-xs font-medium text-stone-600">
-                  <span>{isPickupOnly ? 'Fulfillment' : 'Delivery'}</span>
-                  {isPickupOnly ? (
-                    <span className="text-amber-700 font-bold flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
-                      <ShoppingBag size={11} /> PICKUP (FREE)
-                    </span>
-                  ) : deliveryFee === 0 ? (
-                    <span className="text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">FREE</span>
-                  ) : (
-                    <span className="font-semibold text-stone-900">₹{deliveryFee}</span>
-                  )}
-                </div>
-                <div className="flex justify-between items-center pt-3 border-t border-stone-100">
-                  <span className="text-sm font-bold text-stone-900">Total Payable</span>
-                  <span className="text-2xl font-black text-stone-900 tracking-tight">₹{finalPrice}</span>
-                </div>
-              </div>
-
-              {!isPickupOnly && formData.location && !isLocationInServiceArea() && (
-                <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 rounded-2xl space-y-1">
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle size={15} />
-                    <span className="font-bold text-xs">Out of Delivery Boundary</span>
-                  </div>
-                  <p className="text-[11px] leading-relaxed text-stone-600 font-normal">
-                    The chosen map pin coordinate lies outside Frosty Bite's active delivery boundaries. Please adjust your address marker on the map selector.
-                  </p>
-                </div>
-              )}
-
-              {getCartAvailabilityWarning() && (
-                <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl space-y-1">
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle size={15} />
-                    <span className="font-bold text-xs">Availability Warning</span>
-                  </div>
-                  <p className="text-[11px] leading-relaxed text-stone-600 font-normal">
-                    {getCartAvailabilityWarning()}
-                  </p>
-                </div>
-              )}
-
-              <SwipeToConfirm
-                id="checkout-action-btn"
-                paymentMethod={formData.paymentMethod}
-                amount={finalPrice}
-                onConfirm={handlePlaceOrder}
-                isProcessing={isOrdering}
-                disabled={!isOrderingOpen || !isLocationInServiceArea() || !!getCartAvailabilityWarning()}
-                disabledReason={
-                  !isOrderingOpen 
-                    ? 'Orders are currently closed' 
-                    : !isLocationInServiceArea() 
-                      ? 'Location Out of Boundary' 
-                      : getCartAvailabilityWarning() 
-                        ? 'Check Schedule Date' 
-                        : undefined
-                }
-              />
-
-              <div className="flex items-center justify-center gap-1.5 text-stone-400">
-                <ShieldCheck size={14} className="text-emerald-600" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">100% Secure Checkout</span>
-              </div>
-            </div>
-          </div>
+          <OrderSummarySidebar
+            cart={cart}
+            subtotal={subtotal}
+            appliedCoupon={appliedCoupon}
+            discountAmount={discountAmount}
+            isPickupOnly={isPickupOnly}
+            deliveryFee={deliveryFee}
+            finalPrice={finalPrice}
+            hasLocation={!!formData.location}
+            isInServiceArea={isLocationInServiceArea()}
+            availabilityWarning={getCartAvailabilityWarning()}
+            isOrderingOpen={isOrderingOpen}
+            isOrdering={isOrdering}
+            paymentMethod={formData.paymentMethod}
+            onConfirmOrder={handlePlaceOrder}
+          />
         </div>
       </div>
 

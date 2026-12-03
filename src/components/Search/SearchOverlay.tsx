@@ -50,8 +50,9 @@ import { useSearch } from '../../hooks/useSearch';
 import { FoodCard } from '../FoodCard';
 import { PremiumProductCard } from '../PremiumProductCard';
 import { usePremiumMode } from '../../context/PremiumModeContext';
+import { usePerformanceTier } from '../../context/PerformanceTierContext';
+import { VirtualizedProductGrid } from '../VirtualizedProductGrid';
 import { filterProductsByMode, isProductPremium } from '../../utils/productModeFilter';
-import { Html5QrcodeScanner, Html5Qrcode } from 'html5-qrcode';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
 import { OptimizedImage } from '../ui/OptimizedImage';
@@ -73,6 +74,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
   initialQuery = '' 
 }) => {
   const { mode, isPremiumMode, switchMode } = usePremiumMode();
+  const { reduceMotion, disableHeavyEffects } = usePerformanceTier();
   const scopedItems = useMemo(() => filterProductsByMode(allItems, mode), [allItems, mode]);
 
   const { 
@@ -120,7 +122,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [addedItemId, setAddedItemId] = useState<string | null>(null);
-  const scannerRef = useRef<Html5Qrcode | null>(null);
+  const scannerRef = useRef<any>(null);
 
   // Compute real-time live suggestions as user types
   const liveSuggestions = React.useMemo(() => {
@@ -263,9 +265,10 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
 
     setIsScanning(true);
     
-    // Give DOM time to render the reader div
+    // Give DOM time to render the reader div, and dynamically import html5-qrcode on demand
     setTimeout(async () => {
         try {
+            const { Html5Qrcode } = await import('html5-qrcode');
             const html5QrCode = new Html5Qrcode("reader");
             scannerRef.current = html5QrCode;
             
@@ -336,10 +339,16 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[999] bg-[#FAF8F5]/98 backdrop-blur-2xl flex flex-col text-stone-900"
+          className={cn(
+            'fixed inset-0 z-[999] bg-[#FAF8F5]/98 flex flex-col text-stone-900',
+            !disableHeavyEffects && 'backdrop-blur-2xl'
+          )}
         >
           {/* Header */}
-          <div className="flex items-center px-4 md:px-8 py-4 sm:py-6 border-b border-stone-200 bg-white/90 backdrop-blur-md">
+          <div className={cn(
+            'flex items-center px-4 md:px-8 py-4 sm:py-6 border-b border-stone-200 bg-white/95',
+            !disableHeavyEffects && 'backdrop-blur-md'
+          )}>
             <div className="flex-1 max-w-4xl mx-auto flex items-center gap-4 relative">
               <div className="relative flex-1 group">
                 <Search className={cn(
@@ -628,12 +637,14 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                       className="p-5 sm:p-6 bg-white border border-orange-200/90 rounded-3xl shadow-xl space-y-6 relative overflow-hidden group"
                     >
                       {/* Background Ambient Glow */}
-                      <div className="absolute -top-10 -right-10 w-48 h-48 bg-primary/10 blur-[80px] pointer-events-none" />
+                      {!disableHeavyEffects && (
+                        <div className="absolute -top-10 -right-10 w-48 h-48 bg-primary/10 blur-[80px] pointer-events-none" />
+                      )}
 
                       {/* Header */}
                       <div className="flex items-center justify-between pb-3 border-b border-stone-100 relative z-10">
                         <div className="flex items-center gap-2">
-                          <Sparkles size={16} className="text-primary animate-pulse" />
+                          <Sparkles size={16} className={cn('text-primary', !reduceMotion && 'animate-pulse')} />
                           <h3 className="text-xs font-black uppercase tracking-widest text-stone-900 font-mono">
                             Real-Time Suggestions
                           </h3>
@@ -678,7 +689,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                         <div className="space-y-3 pt-2 relative z-10 border-t border-stone-100">
                           <div className="flex items-center justify-between">
                             <div className="text-[10px] font-bold uppercase tracking-wider text-amber-600 flex items-center gap-1.5 font-mono">
-                              <Flame size={14} className="text-amber-500 fill-amber-500/20 animate-bounce" />
+                              <Flame size={14} className={cn('text-amber-500 fill-amber-500/20', !reduceMotion && 'animate-bounce')} />
                               Most Ordered & Trending Matches
                             </div>
                             <span className="text-[9px] text-amber-600/80 font-mono uppercase tracking-wider">Top Customer Picks</span>
@@ -812,32 +823,42 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                       >
                         <div className="relative p-6 sm:p-10 rounded-[2.4rem] bg-white border border-stone-200/90 shadow-lg overflow-hidden group">
                           {/* Background Glow */}
-                          <div className="absolute top-0 right-0 w-64 h-64 bg-orange-500/10 blur-[100px] pointer-events-none" />
-                          <div className="absolute bottom-0 left-0 w-64 h-64 bg-amber-500/10 blur-[100px] pointer-events-none" />
+                          {!disableHeavyEffects && (
+                            <>
+                              <div className="absolute top-0 right-0 w-64 h-64 bg-orange-500/10 blur-[100px] pointer-events-none" />
+                              <div className="absolute bottom-0 left-0 w-64 h-64 bg-amber-500/10 blur-[100px] pointer-events-none" />
+                            </>
+                          )}
 
                           <div className="flex flex-col lg:flex-row gap-8 items-center lg:items-start relative z-10">
                             {/* AI Identity */}
                             <div className="flex-shrink-0 flex flex-col items-center">
                               <div className="w-20 h-20 rounded-3xl bg-gradient-to-tr from-primary to-amber-500 p-[2px] mb-4">
                                 <div className="w-full h-full rounded-[22px] bg-primary flex items-center justify-center relative overflow-hidden">
-                                  <Sparkles size={32} className="text-white animate-pulse" />
-                                  <motion.div 
-                                    animate={{ rotate: 360 }}
-                                    transition={{ duration: 10, repeat: Infinity, ease: "linear" }}
-                                    className="absolute inset-0 border border-white/20 rounded-full scale-150 border-dashed"
-                                  />
+                                  <Sparkles size={32} className={cn('text-white', !reduceMotion && 'animate-pulse')} />
+                                  {!reduceMotion && !disableHeavyEffects && (
+                                    <motion.div 
+                                      animate={{ rotate: 360 }}
+                                      transition={{ duration: 10, repeat: Infinity, ease: "linear" }}
+                                      className="absolute inset-0 border border-white/20 rounded-full scale-150 border-dashed"
+                                    />
+                                  )}
                                 </div>
                               </div>
                               <div className="flex flex-col items-center gap-1">
                                 <span className="text-[10px] font-black uppercase tracking-widest text-primary">Frosty Butler</span>
                                 <div className="flex gap-1">
                                   {[1,2,3].map(i => (
-                                    <motion.div 
-                                      key={i}
-                                      animate={{ scale: [1, 1.5, 1] }} 
-                                      transition={{ repeat: Infinity, delay: i * 0.2 }}
-                                      className="w-1 h-1 bg-primary rounded-full" 
-                                    />
+                                    reduceMotion ? (
+                                      <div key={i} className="w-1 h-1 bg-primary rounded-full" />
+                                    ) : (
+                                      <motion.div 
+                                        key={i}
+                                        animate={{ scale: [1, 1.5, 1] }} 
+                                        transition={{ repeat: Infinity, delay: i * 0.2 }}
+                                        className="w-1 h-1 bg-primary rounded-full" 
+                                      />
+                                    )
                                   ))}
                                 </div>
                               </div>
@@ -1011,44 +1032,38 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
 
                   {/* Results Grid */}
                   {filteredResults.length > 0 ? (
-                    <motion.div 
-                      layout
-                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"
-                    >
-                      <AnimatePresence mode="popLayout">
-                        {filteredResults.map((item, idx) => (
-                          <motion.div
-                            key={item.id ? `search-res-${item.id}` : `search-res-${idx}`}
-                            initial={{ opacity: 0, scale: 0.9, y: 20 }}
-                            animate={{ opacity: 1, scale: 1, y: 0 }}
-                            exit={{ opacity: 0, scale: 0.9, y: 20 }}
-                            transition={{ delay: idx * 0.05 }}
-                          >
-                            {isPremiumMode || isProductPremium(item) ? (
-                              <PremiumProductCard
-                                item={item}
-                                onClick={onClose}
-                                showBuyNow={true}
-                                isAiRecommended={
-                                  item.id === smartRec?.bestMatchId ||
-                                  smartRec?.alternatives?.includes(item.id)
-                                }
-                              />
-                            ) : (
-                              <FoodCard 
-                                  item={item} 
-                                  onClick={onClose}
-                                  showBuyNow={true}
-                                  isAiRecommended={
-                                      item.id === smartRec?.bestMatchId || 
-                                      smartRec?.alternatives?.includes(item.id)
-                                  }
-                              />
-                            )}
-                          </motion.div>
-                        ))}
-                      </AnimatePresence>
-                    </motion.div>
+                    <VirtualizedProductGrid
+                      items={filteredResults}
+                      virtualizeThreshold={18}
+                      overscanRows={2}
+                      columns={{ base: 1, sm: 2, lg: 3, xl: 4 }}
+                      scrollContainerRef={scrollContainerRef}
+                      gridClassName="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"
+                      getItemKey={(item, idx) => item.id ? `search-res-${item.id}` : `search-res-${idx}`}
+                      renderItem={(item) => (
+                        isPremiumMode || isProductPremium(item) ? (
+                          <PremiumProductCard
+                            item={item}
+                            onClick={onClose}
+                            showBuyNow={true}
+                            isAiRecommended={
+                              item.id === smartRec?.bestMatchId ||
+                              smartRec?.alternatives?.includes(item.id)
+                            }
+                          />
+                        ) : (
+                          <FoodCard
+                            item={item}
+                            onClick={onClose}
+                            showBuyNow={true}
+                            isAiRecommended={
+                              item.id === smartRec?.bestMatchId ||
+                              smartRec?.alternatives?.includes(item.id)
+                            }
+                          />
+                        )
+                      )}
+                    />
                   ) : (
                     <div className="space-y-12">
                       <div className="flex flex-col items-center justify-center py-20 text-center space-y-6">

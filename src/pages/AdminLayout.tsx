@@ -4,7 +4,6 @@ import { Sidebar } from '../components/admin/Sidebar';
 import { Navbar } from '../components/admin/Navbar';
 import { OrderActionPopup } from '../components/admin/OrderActionPopup';
 import { motion, AnimatePresence } from 'motion/react';
-import { requestForToken, subscribeToMessages } from '../utils/messaging';
 import { useNotifications } from '../context/NotificationContext';
 import toast from 'react-hot-toast';
 
@@ -54,31 +53,37 @@ export const AdminLayout: React.FC = () => {
   }, [location.pathname, searchParams]);
 
   useEffect(() => {
-    // Request permission and register token
-    const setupNotifications = async () => {
-      try {
-        const token = await requestForToken();
-        if (token) {
-          console.log('Push notifications enabled');
+    let active = true;
+    let unsubscribe = () => {};
+
+    import('../utils/messaging')
+      .then(async ({ requestForToken, subscribeToMessages }) => {
+        if (!active) return;
+        try {
+          const token = await requestForToken();
+          if (token && active) {
+            console.log('Push notifications enabled');
+          }
+        } catch (err) {
+          console.warn('Notification setup failed:', err);
         }
-      } catch (err) {
-        console.warn('Notification setup failed:', err);
-      }
-    };
 
-    setupNotifications();
-
-    // Listen for foreground messages
-    const unsubscribe = subscribeToMessages((payload: any) => {
-      if (payload?.notification) {
-        toast.success(`${payload.notification.title || 'Notification'}: ${payload.notification.body || ''}`, {
-          duration: 10000,
-          icon: '📢'
+        if (!active) return;
+        unsubscribe = subscribeToMessages((payload: any) => {
+          if (active && payload?.notification) {
+            toast.success(`${payload.notification.title || 'Notification'}: ${payload.notification.body || ''}`, {
+              duration: 10000,
+              icon: '📢'
+            });
+          }
         });
-      }
-    });
+      })
+      .catch((err) => {
+        console.warn('Messaging setup failed:', err);
+      });
 
     return () => {
+      active = false;
       unsubscribe();
     };
   }, []);

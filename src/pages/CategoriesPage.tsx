@@ -24,6 +24,8 @@ import { cn } from '../lib/utils';
 import { FoodItem } from '../types';
 import { FoodCard } from '../components/FoodCard';
 import { PremiumProductCard } from '../components/PremiumProductCard';
+import { VirtualizedProductGrid } from '../components/VirtualizedProductGrid';
+import { optimizeImageUrl } from '../components/ui/OptimizedImage';
 import { ModeSwitcher } from '../components/ModeSwitcher';
 import { LuxuryCrownIcon } from '../components/ui/LuxuryCrownIcon';
 import { FoodCardSkeleton } from '../components/FoodCardSkeleton';
@@ -175,6 +177,7 @@ export const CategoriesPage: React.FC = () => {
 
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = React.useDeferredValue(searchQuery);
   const [dietaryFilter, setDietaryFilter] = useState<'All' | 'Vegetarian' | 'Spicy'>('All');
   const [sortBy, setSortBy] = useState<string>('popularity');
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -208,9 +211,17 @@ export const CategoriesPage: React.FC = () => {
 
   // Load managed categories from service
   useEffect(() => {
-    categoryService.getCategories().then(setManagedCategories);
-    const unsubscribe = categoryService.subscribe(setManagedCategories);
-    return () => unsubscribe();
+    let active = true;
+    categoryService.getCategories().then((cats) => {
+      if (active) setManagedCategories(cats);
+    });
+    const unsubscribe = categoryService.subscribe((cats) => {
+      if (active) setManagedCategories(cats);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   // Calculate unique categories scoped strictly to the active storefront mode
@@ -265,9 +276,9 @@ export const CategoriesPage: React.FC = () => {
       result = result.filter(i => (i.category || '').toLowerCase() === selectedCategory.toLowerCase());
     }
 
-    // Filter by Search Query
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
+    // Filter by Search Query (deferred for responsive typing)
+    if (deferredSearchQuery.trim()) {
+      const q = deferredSearchQuery.toLowerCase().trim();
       result = result.filter(i => 
         (i.name || '').toLowerCase().includes(q) ||
         (i.category || '').toLowerCase().includes(q) ||
@@ -301,7 +312,7 @@ export const CategoriesPage: React.FC = () => {
     }
 
     return result;
-  }, [modeItems, selectedCategory, searchQuery, dietaryFilter, sortBy]);
+  }, [modeItems, selectedCategory, deferredSearchQuery, dietaryFilter, sortBy]);
 
   // Handle Category selection
   const handleSelectCategory = useCallback((categoryName: string) => {
@@ -537,10 +548,11 @@ export const CategoriesPage: React.FC = () => {
                   >
                     <div className="w-full aspect-[4/3] rounded-xl overflow-hidden bg-stone-100 relative mb-2 shadow-2xs">
                       <img
-                        src={stats.image || meta.image}
+                        src={optimizeImageUrl(stats.image || meta.image, 400)}
                         alt={categoryName}
                         className="w-full h-full object-cover group-hover:scale-108 transition-transform duration-500"
                         loading="lazy"
+                        decoding="async"
                       />
                       <div className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-white/95 backdrop-blur-md shadow-xs flex items-center justify-center text-xs">
                         {isPremiumMode ? <LuxuryCrownIcon size={13} /> : meta.emoji}
@@ -740,23 +752,27 @@ export const CategoriesPage: React.FC = () => {
             </div>
           </motion.div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {displayedProducts.map((product) => (
+          <VirtualizedProductGrid
+            items={displayedProducts}
+            virtualizeThreshold={18}
+            overscanRows={2}
+            columns={{ base: 1, sm: 2, lg: 3 }}
+            gridClassName="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+            getItemKey={(product, idx) => product.id ?? idx}
+            renderItem={(product) =>
               isPremiumMode || isProductPremium(product) ? (
                 <PremiumProductCard
-                  key={product.id}
                   item={product}
                   variant="default"
                 />
               ) : (
                 <FoodCard
-                  key={product.id}
                   item={product}
                   variant="default"
                 />
               )
-            ))}
-          </div>
+            }
+          />
         )}
 
       </main>

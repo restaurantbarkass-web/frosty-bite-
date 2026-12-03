@@ -17,6 +17,8 @@ import { isProductPremium, filterProductsByMode } from '../utils/productModeFilt
 import { ModeSwitcher } from '../components/ModeSwitcher';
 import toast from 'react-hot-toast';
 import { OptimizedImage } from '../components/ui/OptimizedImage';
+import { VirtualizedProductGrid } from '../components/VirtualizedProductGrid';
+import { usePerformanceTier } from '../context/PerformanceTierContext';
 import { LuxuryCrownIcon } from '../components/ui/LuxuryCrownIcon';
 import { UNIVERSAL_LOGO_URL } from '../constants/logo';
 import { HomeShell } from '../components/home/HomeShell';
@@ -101,10 +103,12 @@ export const Home: React.FC = () => {
   const location = useLocation();
   const { items: displayItems, categories: menuCategories, loading: isMenuLoading } = useMenu();
   const { mode, isPremiumMode, switchMode } = usePremiumMode();
+  const { reduceMotion } = usePerformanceTier();
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [dietaryFilter, setDietaryFilter] = useState<'All' | 'Vegetarian' | 'Spicy'>('All');
   const [sortBy, setSortBy] = useState<string>('popularity');
   const [searchQuery, setSearchQuery] = useState(new URLSearchParams(location.search).get('search') || '');
+  const deferredSearchQuery = React.useDeferredValue(searchQuery);
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   
   const { isOrderingOpen, isPickupOnly } = useAppConfig();
@@ -145,12 +149,13 @@ export const Home: React.FC = () => {
     const queryStr = new URLSearchParams(location.search).get('search');
     if (queryStr) {
       setSearchQuery(prev => (prev !== queryStr ? queryStr : prev));
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         const element = document.getElementById('menu-section');
-        element?.scrollIntoView({ behavior: 'smooth' });
+        element?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' });
       }, 500);
+      return () => clearTimeout(timer);
     }
-  }, [location.search]);
+  }, [location.search, reduceMotion]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -160,18 +165,19 @@ export const Home: React.FC = () => {
 
     if (targetCat) {
       setSelectedCategory(targetCat);
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         const element = document.getElementById('menu-section');
-        element?.scrollIntoView({ behavior: 'smooth' });
+        element?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' });
       }, 350);
+      return () => clearTimeout(timer);
     }
-  }, [location.search, location.state]);
+  }, [location.search, location.state, reduceMotion]);
 
   const filteredItems = React.useMemo(() => {
     let result = modeItems.filter(item => {
       const matchesCategory = selectedCategory === 'All' || (item.category && item.category === selectedCategory);
       const nameMatch = (item.name || '').toLowerCase();
-      const searchMatch = (searchQuery || '').toLowerCase();
+      const searchMatch = (deferredSearchQuery || '').toLowerCase();
       const matchesSearch = nameMatch.includes(searchMatch);
 
       let matchesDiet = true;
@@ -201,7 +207,7 @@ export const Home: React.FC = () => {
       }
       return 0;
     });
-  }, [modeItems, selectedCategory, searchQuery, dietaryFilter, sortBy]);
+  }, [modeItems, selectedCategory, deferredSearchQuery, dietaryFilter, sortBy]);
 
   return (
     <HomeShell>
@@ -290,7 +296,7 @@ export const Home: React.FC = () => {
               className="mb-8 p-4 sm:p-5 rounded-2xl bg-rose-50 border border-rose-200/80 text-rose-950 flex items-center gap-4 shadow-xs"
             >
               <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center text-rose-600 shrink-0">
-                <AlertTriangle size={20} className="animate-bounce" />
+                <AlertTriangle size={20} className={reduceMotion ? '' : 'animate-bounce'} />
               </div>
               <div>
                 <h4 className="text-sm font-bold text-rose-900 tracking-tight">
@@ -396,7 +402,7 @@ export const Home: React.FC = () => {
                           transition={{ type: "spring", stiffness: 400, damping: 25 }}
                         />
                       )}
-                      {Icon && <Icon size={12} className={isSelected && filter.id === 'Vegetarian' ? 'animate-pulse' : isSelected && filter.id === 'Spicy' ? 'animate-bounce' : ''} />}
+                      {Icon && <Icon size={12} className={!reduceMotion && isSelected && filter.id === 'Vegetarian' ? 'animate-pulse' : !reduceMotion && isSelected && filter.id === 'Spicy' ? 'animate-bounce' : ''} />}
                       <span>{filter.label}</span>
                     </motion.button>
                   );
@@ -426,21 +432,33 @@ export const Home: React.FC = () => {
           </div>
 
           {/* Food Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 content-visibility-auto">
-            {isMenuLoading ? (
-              Array.from({ length: 6 }).map((_, index) => (
+          {isMenuLoading ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 content-visibility-auto">
+              {Array.from({ length: 6 }).map((_, index) => (
                 <FoodCardSkeleton key={`skeleton-${index}`} />
-              ))
-            ) : (
-              filteredItems.map((item, idx) =>
+              ))}
+            </div>
+          ) : (
+            <VirtualizedProductGrid
+              items={filteredItems}
+              virtualizeThreshold={18}
+              overscanRows={2}
+              columns={{ base: 1, sm: 2, lg: 3 }}
+              gridClassName="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8"
+              getItemKey={(item, idx) =>
+                isPremiumMode || isProductPremium(item)
+                  ? (item.id ? `premium-${item.id}` : `premium-${idx}`)
+                  : (item.id ? `food-${item.id}` : `food-${idx}`)
+              }
+              renderItem={(item) =>
                 isPremiumMode || isProductPremium(item) ? (
-                  <PremiumProductCard key={item.id ? `premium-${item.id}` : `premium-${idx}`} item={item} />
+                  <PremiumProductCard item={item} />
                 ) : (
-                  <FoodCard key={item.id ? `food-${item.id}` : `food-${idx}`} item={item} />
+                  <FoodCard item={item} />
                 )
-              )
-            )}
-          </div>
+              }
+            />
+          )}
 
           {!isMenuLoading && isPremiumMode && modeItems.length === 0 ? (
             <div className="text-center py-14 sm:py-20 bg-white rounded-3xl border-2 border-[#D8B56D]/55 p-8 my-6 shadow-[0_12px_36px_rgba(216,181,109,0.22)]">

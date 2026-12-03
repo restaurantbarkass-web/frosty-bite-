@@ -2,7 +2,8 @@ import React from 'react';
 
 /**
  * Wraps dynamic component imports with retry capability to handle
- * transient network issues, dev server restarts, or bundle cache updates.
+ * transient network issues, dev server restarts, or stale deployment chunks
+ * without causing infinite reload loops.
  */
 export function lazyWithRetry<T extends React.ComponentType<any>>(
   componentImport: () => Promise<{ default: T } | { [key: string]: any }>,
@@ -16,7 +17,10 @@ export function lazyWithRetry<T extends React.ComponentType<any>>(
         componentImport()
           .then((module: any) => {
             if (typeof window !== 'undefined') {
-              window.sessionStorage.removeItem('chunk_reload_timestamp');
+              try {
+                window.sessionStorage.removeItem('chunk_reload_timestamp');
+                window.sessionStorage.removeItem('chunk_reload_count');
+              } catch {}
             }
 
             if (namedExport && module[namedExport]) {
@@ -45,14 +49,19 @@ export function lazyWithRetry<T extends React.ComponentType<any>>(
               error?.name === 'ChunkLoadError';
 
             if (isChunkError && typeof window !== 'undefined') {
-              const lastReloadTime = Number(window.sessionStorage.getItem('chunk_reload_timestamp') || '0');
-              const now = Date.now();
-              if (now - lastReloadTime > 5000) {
-                console.warn('[lazyWithRetry] Dynamically imported module failed to fetch. Auto-syncing bundle...', errStr);
-                window.sessionStorage.setItem('chunk_reload_timestamp', String(now));
-                window.location.reload();
-                return;
-              }
+              try {
+                const lastReloadTime = Number(window.sessionStorage.getItem('chunk_reload_timestamp') || '0');
+                const reloadCount = Number(window.sessionStorage.getItem('chunk_reload_count') || '0');
+                const now = Date.now();
+                // Allow at most 2 recovery reloads per session and 15s cooldown to avoid infinite reload loops
+                if (now - lastReloadTime > 15000 && reloadCount < 2) {
+                  console.warn('[lazyWithRetry] Stale deployment chunk detected. Refreshing once...', errStr);
+                  window.sessionStorage.setItem('chunk_reload_timestamp', String(now));
+                  window.sessionStorage.setItem('chunk_reload_count', String(reloadCount + 1));
+                  window.location.reload();
+                  return;
+                }
+              } catch {}
             }
 
             if (retriesLeft > 0) {
@@ -71,4 +80,3 @@ export function lazyWithRetry<T extends React.ComponentType<any>>(
 }
 
 export default lazyWithRetry;
-

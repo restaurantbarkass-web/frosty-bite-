@@ -35,6 +35,7 @@ let listeners: AlertListener[] = [];
 let realtimeChannel: any = null;
 let lastKnownConfig: Partial<AppConfig> | null = null;
 let hasInitializedConfig = false;
+let latestAlertEvent: LiveAlertEvent | null = null;
 
 // Web Audio API Gentle Bakery Chime
 export const playBakeryChime = (tone: 'celebrate' | 'notice' | 'close' = 'celebrate') => {
@@ -141,6 +142,11 @@ const initRealtimeChannel = () => {
 };
 
 const triggerAlertListeners = (event: LiveAlertEvent) => {
+  if (event.type === 'STORE_OPEN') {
+    latestAlertEvent = null;
+  } else if (event.type === 'STORE_CLOSED' || event.type === 'CUSTOM_ANNOUNCEMENT') {
+    latestAlertEvent = event;
+  }
   // Play appropriate chime
   if (event.type === 'STORE_OPEN') {
     playBakeryChime('celebrate');
@@ -163,6 +169,11 @@ const triggerAlertListeners = (event: LiveAlertEvent) => {
 };
 
 export const liveAlertService = {
+  getLatestAlert: (): LiveAlertEvent | null => latestAlertEvent,
+  clearLatestAlert: (): void => {
+    latestAlertEvent = null;
+  },
+
   /**
    * Subscribe to live popup alerts (store close, store open, pickup only, admin announcements)
    */

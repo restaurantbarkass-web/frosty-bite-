@@ -1,9 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import { ChevronRight, Heart, Plus, Minus, Star } from 'lucide-react';
-import { motion } from 'motion/react';
 import { useCartActions, useCartState } from '../../context/CartContext';
 import { useMenu } from '../../context/MenuContext';
 import { usePremiumMode } from '../../context/PremiumModeContext';
+import { usePerformanceTier } from '../../context/PerformanceTierContext';
+import { optimizeImageUrl } from '../ui/OptimizedImage';
 import { filterProductsByMode, isProductPremium } from '../../utils/productModeFilter';
 import { cn } from '../../lib/utils';
 import { FoodItem } from '../../types';
@@ -69,9 +70,10 @@ interface HomeBestsellersProps {
   items?: FoodItem[];
 }
 
-export const HomeBestsellers: React.FC<HomeBestsellersProps> = ({ onViewAll, items: propItems }) => {
+export const HomeBestsellers: React.FC<HomeBestsellersProps> = React.memo(({ onViewAll, items: propItems }) => {
   const { items: contextItems, loading } = useMenu();
   const { mode, isPremiumMode } = usePremiumMode();
+  const { disableHeavyEffects, reduceMotion } = usePerformanceTier();
   const { cart } = useCartState();
   const { addToCart, updateQuantity } = useCartActions();
   const [favorites, setFavorites] = useState<Record<string, boolean>>({});
@@ -188,10 +190,13 @@ export const HomeBestsellers: React.FC<HomeBestsellersProps> = ({ onViewAll, ite
               key={product.id}
               className="relative group snap-start shrink-0 w-[148px] sm:w-[164px]"
             >
-              {isEverydayPremiumHighlight && (
+              {isEverydayPremiumHighlight && !disableHeavyEffects && (
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -inset-[2px] rounded-2xl bg-gradient-to-br from-[#9B7737]/50 via-[#F4D99A]/85 to-[#D8B56D]/55 blur-[6px] animate-premium-glow group-hover:opacity-100 transition-opacity duration-500"
+                  className={cn(
+                    'pointer-events-none absolute -inset-[2px] rounded-2xl bg-gradient-to-br from-[#9B7737]/50 via-[#F4D99A]/85 to-[#D8B56D]/55 blur-[6px] group-hover:opacity-100 transition-opacity duration-500',
+                    !reduceMotion && 'animate-premium-glow'
+                  )}
                 />
               )}
               <div
@@ -209,7 +214,7 @@ export const HomeBestsellers: React.FC<HomeBestsellersProps> = ({ onViewAll, ite
                 )}
                 <div className="relative w-full aspect-square rounded-xl overflow-hidden bg-neutral-100 mb-2">
                   <img
-                    src={product.image || '/images/stitch/hero-cake.png'}
+                    src={optimizeImageUrl(product.image || '/images/stitch/hero-cake.png', 400)}
                     alt={product.name}
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                     loading="lazy"
@@ -218,7 +223,7 @@ export const HomeBestsellers: React.FC<HomeBestsellersProps> = ({ onViewAll, ite
                       (e.currentTarget as HTMLImageElement).src = '/images/stitch/hero-cake.png';
                     }}
                   />
-                  {isEverydayPremiumHighlight && (
+                  {isEverydayPremiumHighlight && !disableHeavyEffects && !reduceMotion && (
                     <div
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-[#FFF3D1]/35 to-transparent animate-premium-sheen z-[5]"
@@ -228,7 +233,7 @@ export const HomeBestsellers: React.FC<HomeBestsellersProps> = ({ onViewAll, ite
                   {/* Badge */}
                   {itemIsPremium ? (
                     <span className="absolute top-1.5 left-1.5 overflow-hidden bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] text-[#1c1917] text-[9px] font-black px-2 py-0.5 rounded-md shadow-[0_0_12px_rgba(216,181,109,0.75)] border border-[#FFF3D1]/70 uppercase tracking-wider flex items-center gap-1 z-10">
-                      {isEverydayPremiumHighlight && (
+                      {isEverydayPremiumHighlight && !disableHeavyEffects && !reduceMotion && (
                         <span
                           aria-hidden="true"
                           className="pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent animate-premium-sheen"
@@ -248,7 +253,7 @@ export const HomeBestsellers: React.FC<HomeBestsellersProps> = ({ onViewAll, ite
                     type="button"
                     onClick={(e) => toggleFavorite(product.id, product.name, e)}
                     aria-label={`Favorite ${product.name}`}
-                    className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center text-neutral-400 hover:text-red-500 transition-colors cursor-pointer shadow-xs z-10"
+                    className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-white/95 flex items-center justify-center text-neutral-400 hover:text-red-500 transition-colors cursor-pointer shadow-xs z-10"
                   >
                     <Heart
                       className={`w-3.5 h-3.5 stroke-[2] ${
@@ -301,14 +306,13 @@ export const HomeBestsellers: React.FC<HomeBestsellersProps> = ({ onViewAll, ite
                         </button>
                       </div>
                     ) : (
-                      <motion.button
+                      <button
                         type="button"
-                        whileTap={{ scale: 0.92 }}
                         onClick={() => handleAdd(product)}
-                        className="bg-[#E76A54] hover:bg-[#d65943] text-white text-[10px] sm:text-xs font-bold px-2.5 py-1 rounded-lg transition-colors cursor-pointer select-none shadow-2xs"
+                        className="bg-[#E76A54] hover:bg-[#d65943] active:scale-92 text-white text-[10px] sm:text-xs font-bold px-2.5 py-1 rounded-lg transition-all cursor-pointer select-none shadow-2xs"
                       >
                         + ADD
-                      </motion.button>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -319,5 +323,7 @@ export const HomeBestsellers: React.FC<HomeBestsellersProps> = ({ onViewAll, ite
       </div>
     </section>
   );
-};
+});
+
+HomeBestsellers.displayName = 'HomeBestsellers';
 

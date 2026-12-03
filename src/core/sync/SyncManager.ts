@@ -54,14 +54,14 @@ class MasterSyncManager {
 
   private startPeriodicSync(): void {
     if (typeof window === 'undefined') return;
-    // Periodic background sync every 60 seconds if online and tab is active
+    // Periodic background sync every 5 minutes if online and tab is active
     if (this.syncTimer) clearInterval(this.syncTimer);
     this.syncTimer = setInterval(() => {
       if (this.isOnline && !document.hidden) {
         this.runIncrementalSync();
         this.processQueue();
       }
-    }, 60000);
+    }, 5 * 60 * 1000);
   }
 
   public getOnlineStatus(): boolean {
@@ -196,41 +196,47 @@ class MasterSyncManager {
 
   private async syncProducts(): Promise<void> {
     try {
-      const { data, error } = await supabase
-        .from('products')
-        .select('*')
-        .order('created_at', { ascending: false });
+      await CacheManager.deduplicate('sync_products_incremental', async () => {
+        const { data, error } = await supabase
+          .from('products')
+          .select('*')
+          .order('created_at', { ascending: false });
 
-      if (!error && data && data.length > 0) {
-        const cached = await CacheManager.get(CacheKeys.PRODUCTS, CacheNamespace.STORE);
-        const hasDiff = JSON.stringify(data) !== JSON.stringify(cached);
-        if (hasDiff) {
-          console.log('[SyncManager] Fresh product changes detected from background sync');
-          await CacheManager.set(CacheKeys.PRODUCTS, data, CacheNamespace.STORE);
+        if (!error && data && data.length > 0) {
+          const cached = await CacheManager.get(CacheKeys.PRODUCTS, CacheNamespace.STORE);
+          const hasDiff = JSON.stringify(data) !== JSON.stringify(cached);
+          if (hasDiff) {
+            console.log('[SyncManager] Fresh product changes detected from background sync');
+            await CacheManager.set(CacheKeys.PRODUCTS, data, CacheNamespace.STORE);
+          }
         }
-      }
+      });
     } catch (_) {}
   }
 
   private async syncBanners(): Promise<void> {
     try {
-      const { data, error } = await supabase
-        .from('banners')
-        .select('*')
-        .order('priority', { ascending: false });
+      await CacheManager.deduplicate('sync_banners_incremental', async () => {
+        const { data, error } = await supabase
+          .from('banners')
+          .select('*')
+          .order('priority', { ascending: false });
 
-      if (!error && data) {
-        await CacheManager.set(CacheKeys.BANNERS, data, CacheNamespace.STORE);
-      }
+        if (!error && data) {
+          await CacheManager.set(CacheKeys.BANNERS, data, CacheNamespace.STORE);
+        }
+      });
     } catch (_) {}
   }
 
   private async syncConfig(): Promise<void> {
     try {
-      const { data, error } = await supabase.from('app_config').select('*').limit(1).maybeSingle();
-      if (!error && data) {
-        await CacheManager.set(CacheKeys.APP_CONFIG, data, CacheNamespace.CONFIG);
-      }
+      await CacheManager.deduplicate('sync_config_incremental', async () => {
+        const { data, error } = await supabase.from('app_config').select('*').limit(1).maybeSingle();
+        if (!error && data) {
+          await CacheManager.set(CacheKeys.APP_CONFIG, data, CacheNamespace.CONFIG);
+        }
+      });
     } catch (_) {}
   }
 }

@@ -14,7 +14,7 @@ import { AdminDeliverySuccessModal } from '../../components/admin/AdminDeliveryS
 import { AdminReadyPickupSuccessModal } from '../../components/admin/AdminReadyPickupSuccessModal';
 import { normalizePhoneNumber, openCancellationWhatsApp, isPickupOrder } from '../../utils/whatsapp';
 import { formatOrderId } from '../../utils/orderUtils';
-import { triggerOrderStatusNotification } from '../../utils/messaging';
+import { triggerOrderStatusNotification } from '../../utils/deviceNotifications';
 import { triggerOrderSms } from '../../utils/smsGateway';
 import toast from 'react-hot-toast';
 

@@ -35,19 +35,14 @@ class MasterAppBootstrap {
 
       const initialProducts = cachedProducts && cachedProducts.length > 0 ? cachedProducts : MENU_ITEMS;
 
-      // Seed fallback cache if empty
-      if (!cachedProducts || cachedProducts.length === 0) {
-        CacheManager.set(CacheKeys.PRODUCTS, MENU_ITEMS, CacheNamespace.STORE).catch(() => {});
-      }
-
       // 2. Non-blocking initialization of Realtime & Sync Queue in background
+      // Note: MenuContext, BannerService, and ConfigProvider handle deduplicated initial revalidation
       setTimeout(() => {
         RealtimeManager.initializeStoreSubscriptions();
         if (sessionRes.user?.id) {
           RealtimeManager.initializeUserSubscriptions(sessionRes.user.id);
         }
         SyncManager.processQueue();
-        SyncManager.runIncrementalSync();
       }, 30);
 
       const bootTimeMs = Math.round(performance.now() - startTime);

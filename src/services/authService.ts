@@ -450,6 +450,9 @@ export const authService = {
     try {
       const { getRedirectResult } = await import('firebase/auth');
       const { auth } = await import('../firebase');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('frostybite-firebase-auth-activated'));
+      }
       const result = await getRedirectResult(auth);
       if (result && result.user) {
         console.log('[Firebase OAuth] Successfully resolved redirect user:', result.user.email);
@@ -466,6 +469,9 @@ export const authService = {
   async loginWithGoogle() {
     const { signInWithPopup, signInWithRedirect, GoogleAuthProvider } = await import('firebase/auth');
     const { auth, googleProvider } = await import('../firebase');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('frostybite-firebase-auth-activated'));
+    }
 
     try {
       googleProvider.setCustomParameters({ prompt: 'select_account' });

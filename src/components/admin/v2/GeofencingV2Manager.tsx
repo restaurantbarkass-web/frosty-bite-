@@ -22,7 +22,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { supabase } from '../../../supabase';
-import { MapLibreBoundaryEditor } from './MapLibreBoundaryEditor';
+const MapLibreBoundaryEditor = React.lazy(() => import('./MapLibreBoundaryEditor').then(m => ({ default: m.MapLibreBoundaryEditor })));
 import toast from 'react-hot-toast';
 import { UnifiedCityModal } from './UnifiedCityModal';
 import { UnifiedPincodeModal } from './UnifiedPincodeModal';
@@ -562,14 +562,16 @@ export const GeofencingV2Manager: React.FC = () => {
           }}
         >
           <div className="w-full sm:max-w-5xl bg-zinc-900 sm:rounded-2xl h-[90vh] sm:h-auto max-h-screen flex flex-col shadow-2xl overflow-hidden">
-            <MapLibreBoundaryEditor
-              title={`Edit ${boundaryEditorTarget.type.toUpperCase()} Boundary: ${
-                (boundaryEditorTarget.item as any).name || (boundaryEditorTarget.item as any).pincode
-              }`}
-              initialBoundary={boundaryEditorTarget.item.boundary}
-              onSaveBoundary={handleSaveBoundaryFromMap}
-              onCancel={() => setBoundaryEditorTarget(null)}
-            />
+            <React.Suspense fallback={<div className="w-full h-[500px] bg-zinc-900 animate-pulse" />}>
+              <MapLibreBoundaryEditor
+                title={`Edit ${boundaryEditorTarget.type.toUpperCase()} Boundary: ${
+                  (boundaryEditorTarget.item as any).name || (boundaryEditorTarget.item as any).pincode
+                }`}
+                initialBoundary={boundaryEditorTarget.item.boundary}
+                onSaveBoundary={handleSaveBoundaryFromMap}
+                onCancel={() => setBoundaryEditorTarget(null)}
+              />
+            </React.Suspense>
           </div>
         </div>
       )}

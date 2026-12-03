@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ToggleRight, ToggleLeft, Check } from 'lucide-react';
 import { V2City } from './GeofencingV2Manager';
 import { AdminLocationAutocomplete } from './AdminLocationAutocomplete';
-import { MapLibreBoundaryEditor } from './MapLibreBoundaryEditor';
+const MapLibreBoundaryEditor = React.lazy(() => import('./MapLibreBoundaryEditor').then(m => ({ default: m.MapLibreBoundaryEditor })));
 
 interface UnifiedCityModalProps {
   existingCity?: V2City | null;
@@ -135,14 +135,16 @@ export const UnifiedCityModal: React.FC<UnifiedCityModalProps> = ({
       
       {/* Map Side */}
       <div className="flex flex-1 w-full h-[40vh] md:h-full md:max-h-[80vh] rounded-2xl overflow-hidden border border-stone-200 shadow-xl mt-4 md:mt-0">
-        <MapLibreBoundaryEditor
-          title="City Boundary"
-          hideHeader={true}
-          hideSearch={true}
-          centerOverride={mapCenter}
-          initialBoundary={form.boundary}
-          onChangeBoundary={(b) => setForm(prev => ({ ...prev, boundary: b }))}
-        />
+        <React.Suspense fallback={<div className="w-full h-full bg-stone-100 animate-pulse" />}>
+          <MapLibreBoundaryEditor
+            title="City Boundary"
+            hideHeader={true}
+            hideSearch={true}
+            centerOverride={mapCenter}
+            initialBoundary={form.boundary}
+            onChangeBoundary={(b) => setForm(prev => ({ ...prev, boundary: b }))}
+          />
+        </React.Suspense>
       </div>
     </div>
   );

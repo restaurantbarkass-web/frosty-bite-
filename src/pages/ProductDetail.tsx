@@ -6,11 +6,13 @@ import { Heart, Share2, ShieldCheck, ShoppingCart, Star, Zap, Clock, Flame, Plus
 import { cn } from '../lib/utils';
 import { useCartActions, useCartState } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { useMenu } from '../context/MenuContext';
 import { FoodItem } from '../types';
 import { ProductPageSkeleton } from '../components/ProductPageSkeleton';
 import { FoodCard } from '../components/FoodCard';
 import { toggleWishlist, checkIfWishlisted } from '../services/wishlistService';
 import { supabase } from '../supabase';
+import { ProductsRepository } from '../repositories';
 import toast from 'react-hot-toast';
 import { useAppConfig } from '../hooks/useAppConfig';
 import { preloadRoute } from '../utils/preload';
@@ -45,12 +47,19 @@ const ProductDetail: React.FC = () => {
   const { addToCart, setIsCartOpen } = useCartActions();
   const { totalItems } = useCartState();
   const { user } = useAuth();
+  const { items: menuItems } = useMenu();
   const { isOrderingOpen, isPickupOnly } = useAppConfig();
   
   const purchaseSectionRef = useRef<HTMLDivElement>(null);
   const [showScrollFab, setShowScrollFab] = useState(false);
   
-  const initialCached = React.useMemo(() => getInitialCachedProduct(id), [id]);
+  const initialCached = React.useMemo(() => {
+    if (id && menuItems.length > 0) {
+      const fromContext = menuItems.find(item => item.id === id);
+      if (fromContext) return normalizeProductRow(fromContext);
+    }
+    return getInitialCachedProduct(id);
+  }, [id, menuItems]);
   const [product, setProduct] = useState<FoodItem | null>(initialCached);
   const [relatedItems, setRelatedItems] = useState<FoodItem[]>([]);
   const [quantity, setQuantity] = useState(1);
@@ -74,11 +83,12 @@ const ProductDetail: React.FC = () => {
   }, [product?.id, product?.name, product?.description]);
 
   useEffect(() => {
+    let active = true;
     const fetchWishlistStatus = async () => {
       if (id) {
         try {
           const liked = await checkIfWishlisted(user?.uid || null, id);
-          setIsLiked(liked);
+          if (active) setIsLiked(liked);
         } catch (error) {
           console.error("Error checking wishlist status:", error);
         }
@@ -86,6 +96,9 @@ const ProductDetail: React.FC = () => {
     };
 
     fetchWishlistStatus();
+    return () => {
+      active = false;
+    };
   }, [user?.uid, id]);
 
   useEffect(() => {
@@ -104,29 +117,79 @@ const ProductDetail: React.FC = () => {
   }, [product?.id]);
 
   useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+
     const fetchProduct = async () => {
       if (!id) return;
       try {
+        // Use instant cached match immediately without blocking with skeleton
+        const localMatch = menuItems.find((item) => item.id === id) || getInitialCachedProduct(id);
+        if (localMatch && active) {
+          const normalizedLocal = normalizeProductRow(localMatch);
+          setProduct(normalizedLocal);
+          setIsLoading(false);
+
+          // Compute related items immediately from MenuContext cache (zero extra Supabase call)
+          const localRelated = filterProductsByMode(
+            menuItems.filter((item) => item.category === normalizedLocal.category && item.id !== id),
+            isProductPremium(normalizedLocal) ? 'premium' : 'normal'
+          ).slice(0, 6);
+          if (localRelated.length > 0) {
+            setRelatedItems(localRelated);
+          }
+          return;
+        }
+
         setIsLoading(true);
+        const repoProduct = await ProductsRepository.getProductById(id);
+        if (!active) return;
+        if (repoProduct) {
+          setProduct(repoProduct);
+          setIsLoading(false);
+
+          const { data: related } = await supabase
+            .from('products')
+            .select('*')
+            .eq('category', repoProduct.category)
+            .neq('id', id)
+            .limit(12)
+            .abortSignal(controller.signal);
+
+          if (!active) return;
+          if (related) {
+            const normalizedRelated = related.map(normalizeProductRow);
+            const scopedRelated = filterProductsByMode(
+              normalizedRelated,
+              isProductPremium(repoProduct) ? 'premium' : 'normal'
+            ).slice(0, 6);
+            setRelatedItems(scopedRelated);
+          }
+          return;
+        }
+
         const { data, error } = await supabase
           .from('products')
           .select('*')
           .eq('id', id)
+          .abortSignal(controller.signal)
           .single();
 
+        if (!active) return;
         if (error) throw error;
         if (data) {
           const normalized = normalizeProductRow(data);
           setProduct(normalized);
-          
-          // Fetch related items in same category strictly isolated to matching collection tier
+
           const { data: related } = await supabase
             .from('products')
             .select('*')
             .eq('category', data.category)
             .neq('id', id)
-            .limit(12);
-          
+            .limit(12)
+            .abortSignal(controller.signal);
+
+          if (!active) return;
           if (related) {
             const normalizedRelated = related.map(normalizeProductRow);
             const scopedRelated = filterProductsByMode(
@@ -136,19 +199,23 @@ const ProductDetail: React.FC = () => {
             setRelatedItems(scopedRelated);
           }
         }
-      } catch (err) {
+      } catch (err: any) {
+        if (!active || err?.name === 'AbortError') return;
         console.error("Error fetching product:", err);
-        // Fallback to cache search
         const fallback = getInitialCachedProduct(id);
-        if (fallback) setProduct(fallback);
+        if (fallback && active) setProduct(fallback);
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
 
     fetchProduct();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [id]);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [id, menuItems]);
 
   const handleToggleWishlist = async () => {
     if (!product) return;

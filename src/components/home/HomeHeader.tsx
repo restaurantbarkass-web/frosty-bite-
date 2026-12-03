@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapPin, ChevronDown, Bell } from 'lucide-react';
-import { motion } from 'motion/react';
 import { useGeofence } from '../../context/GeofenceContext';
 import { useNotifications } from '../../context/NotificationContext';
+import { usePerformanceTier } from '../../context/PerformanceTierContext';
 import toast from 'react-hot-toast';
 
 export const HomeHeader: React.FC = React.memo(() => {
   const navigate = useNavigate();
   const { detectedCity, detectedState, recheckLocation, isCheckingPosition } = useGeofence();
   const { unreadCount } = useNotifications();
+  const { reduceMotion } = usePerformanceTier();
   const [isLocChecking, setIsLocChecking] = useState(false);
 
   const displayCity = detectedCity || 'Cuttack';
@@ -52,7 +53,7 @@ export const HomeHeader: React.FC = React.memo(() => {
           <div className="shrink-0 text-[#E76A54]">
             <MapPin
               size={16}
-              className={`${isCheckingPosition || isLocChecking ? 'animate-bounce' : ''} text-[#E76A54]`}
+              className={`${!reduceMotion && (isCheckingPosition || isLocChecking) ? 'animate-bounce' : ''} text-[#E76A54]`}
               fill="currentColor"
             />
           </div>
@@ -61,7 +62,7 @@ export const HomeHeader: React.FC = React.memo(() => {
               <span className="text-[9px] font-bold uppercase tracking-wider text-stone-500 leading-none">
                 GPS City
               </span>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className={`w-1.5 h-1.5 rounded-full bg-emerald-500 ${!reduceMotion ? 'animate-pulse' : ''}`} />
             </div>
             <button 
               type="button"
@@ -97,22 +98,22 @@ export const HomeHeader: React.FC = React.memo(() => {
 
         {/* Right: Notification Bell Button */}
         <div className="flex justify-end items-center flex-1">
-          <motion.button
+          <button
             type="button"
             onClick={handleNotificationClick}
-            whileTap={{ scale: 0.93 }}
-            whileHover={{ scale: 1.05 }}
-            className="relative w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-full bg-stone-50 hover:bg-stone-100 border border-stone-200 text-stone-700 shadow-2xs active:scale-95 transition-all cursor-pointer focus:outline-none"
+            className="relative w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-full bg-stone-50 hover:bg-stone-100 border border-stone-200 text-stone-700 shadow-2xs md:hover:scale-105 active:scale-95 transition-transform cursor-pointer focus:outline-none"
             aria-label="Notifications"
           >
             <Bell size={17} className="stroke-[1.8]" />
             {unreadCount > 0 && (
               <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                {!reduceMotion && (
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                )}
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500 ring-1 ring-white" />
               </span>
             )}
-          </motion.button>
+          </button>
         </div>
       </div>
     </header>

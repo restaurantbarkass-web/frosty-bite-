@@ -1,7 +1,6 @@
 import React from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { motion } from 'motion/react';
 import { ShieldAlert } from 'lucide-react';
 import { LoadingScreen } from './LoadingScreen';
 import { GuestSessionManager } from '../core/guest/GuestSessionManager';
@@ -69,13 +68,9 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
       return (
         <div className="min-h-screen flex flex-col items-center justify-center p-4 text-center bg-[#050505] text-white">
-          <motion.div 
-            initial={{ scale: 0.8, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            className="w-24 h-24 bg-red-500/10 rounded-full flex items-center justify-center text-red-500 mb-8 shadow-2xl shadow-red-500/20"
-          >
+          <div className="w-24 h-24 bg-red-500/10 rounded-full flex items-center justify-center text-red-500 mb-8 shadow-2xl shadow-red-500/20">
             <ShieldAlert size={48} />
-          </motion.div>
+          </div>
           <h1 className="text-4xl font-bold mb-4 tracking-tight">Access Denied</h1>
           <p className="text-gray-400 mb-10 max-w-md text-lg leading-relaxed">
             You are not authorized as <span className="text-white font-semibold uppercase">{roleNeeded}</span>. 

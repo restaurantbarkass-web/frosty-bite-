@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useNotifications, Notification } from '../context/NotificationContext';
 import { useAuth } from '../context/AuthContext';
-import { requestForToken, showDeviceNotification, getGuestSessionId, getClientMetadata } from '../utils/messaging';
+import { showDeviceNotification, getGuestSessionId, getClientMetadata } from '../utils/deviceNotifications';
 import { formatDistanceToNow } from 'date-fns';
 import { useNavigate, Link } from 'react-router-dom';
 import { sendWhatsAppMessage } from '../utils/whatsapp';
@@ -77,6 +77,7 @@ export const Notifications: React.FC = () => {
       
       if (res === 'granted') {
         toast.success('System notification permission granted!', { icon: '🔔' });
+        const { requestForToken } = await import('../utils/messaging');
         const token = await requestForToken();
         if (token) {
           setFcmToken(token);

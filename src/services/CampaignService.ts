@@ -1,9 +1,12 @@
 import { PromotionalCampaign, CampaignStatus, FoodItem } from '../types';
 import { supabase } from '../supabase';
 import { safeFetchJson } from '../utils/safeFetch';
+import { CacheManager } from '../core/cache/CacheManager';
 
 const STORE_KEY = 'promotional_campaigns_store';
 const LOCAL_CACHE_KEY = 'frostybite_campaigns_cache';
+let campaignsMemCache: { data: PromotionalCampaign[]; ts: number; includeAll: boolean } | null = null;
+const CAMPAIGN_MEM_TTL_MS = 45 * 1000;
 
 export interface CouponValidationResult {
   valid: boolean;
@@ -52,124 +55,137 @@ export class CampaignService {
    * @param includeAll Set to true for admin panel to fetch all scheduled, expired, and inactive campaigns
    */
   static async getCampaigns(onUpdate?: (campaigns: PromotionalCampaign[]) => void, includeAll = false): Promise<PromotionalCampaign[]> {
-    // 1. Try local cache first for instant UI response (only if not admin full list)
-    let cachedList: PromotionalCampaign[] = [];
-    try {
-      const cached = localStorage.getItem(LOCAL_CACHE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed)) {
-          cachedList = parsed.map(c => ({
-            ...c,
-            status: this.computeStatus(c)
-          }));
-        }
-      }
-    } catch (_) {}
+    // 0. Hot memory cache hit (prevents repeated Supabase/API requests on route back/forth)
+    if (
+      !includeAll &&
+      campaignsMemCache &&
+      !campaignsMemCache.includeAll &&
+      Date.now() - campaignsMemCache.ts < CAMPAIGN_MEM_TTL_MS
+    ) {
+      return campaignsMemCache.data;
+    }
 
-    // 2. Fetch fresh from backend API or Supabase promotional_campaigns / app_settings
-    try {
-      let freshData: PromotionalCampaign[] | null = null;
-
-      // Try server endpoint first
+    return CacheManager.deduplicate(`campaigns_${includeAll ? 'all' : 'active'}`, async () => {
+      // 1. Try local cache first for instant UI response (only if not admin full list)
+      let cachedList: PromotionalCampaign[] = [];
       try {
-        const endpoint = includeAll ? '/api/campaigns?all=true' : '/api/campaigns';
-        const res = await safeFetchJson<PromotionalCampaign[]>(endpoint);
-        if (Array.isArray(res.data)) {
-          freshData = res.data;
+        const cached = localStorage.getItem(LOCAL_CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) {
+            cachedList = parsed.map(c => ({
+              ...c,
+              status: this.computeStatus(c)
+            }));
+          }
         }
       } catch (_) {}
 
-      // Fallback 1: direct Supabase query on promotional_campaigns table
-      if (!freshData) {
-        try {
-          const { data: dbData, error: dbErr } = await supabase
-            .from('promotional_campaigns')
-            .select(`
-              *,
-              campaign_products (
-                id,
-                campaign_id,
-                product_id,
-                campaign_price,
-                custom_image,
-                custom_name
-              )
-            `)
-            .order('priority', { ascending: false });
+      // 2. Fetch fresh from backend API or Supabase promotional_campaigns / app_settings
+      try {
+        let freshData: PromotionalCampaign[] | null = null;
 
-          if (!dbErr && Array.isArray(dbData) && dbData.length > 0) {
-            freshData = dbData.map(r => {
-              const cProds = Array.isArray(r.campaign_products) ? r.campaign_products : [];
-              return {
-                id: r.id,
-                title: r.title,
-                description: r.description || '',
-                banner_image: r.banner_image,
-                start_at: r.start_at,
-                end_at: r.end_at,
-                status: this.computeStatus({
-                  status: r.status || 'active',
-                  start_at: r.start_at,
-                  end_at: r.end_at
-                } as any),
-                product_ids: cProds.map((cp: any) => cp.product_id).filter(Boolean),
-                campaign_products: cProds,
-                coupon: r.coupon_code ? {
-                  code: r.coupon_code,
-                  type: r.coupon_type || 'percentage',
-                  value: Number(r.coupon_value) || 0,
-                  min_order: Number(r.coupon_min_order) || 0,
-                  auto_apply: !!r.coupon_auto_apply,
-                  free_item_id: r.coupon_free_item_id,
-                  free_item_quantity: r.coupon_free_item_quantity,
-                  gift_url: r.coupon_gift_url
-                } : null,
-                is_flash_deal: !!r.is_flash_deal,
-                priority: Number(r.priority) || 1,
-                created_at: r.created_at,
-                updated_at: r.updated_at
-              };
-            });
+        // Try server endpoint first
+        try {
+          const endpoint = includeAll ? '/api/campaigns?all=true' : '/api/campaigns';
+          const res = await safeFetchJson<PromotionalCampaign[]>(endpoint);
+          if (Array.isArray(res.data)) {
+            freshData = res.data;
           }
         } catch (_) {}
-      }
 
-      // Fallback 2: direct Supabase query on app_settings
-      if (!freshData) {
-        const { data, error } = await supabase
-          .from('app_settings')
-          .select('value')
-          .eq('id', STORE_KEY)
-          .maybeSingle();
+        // Fallback 1: direct Supabase query on promotional_campaigns table
+        if (!freshData) {
+          try {
+            const { data: dbData, error: dbErr } = await supabase
+              .from('promotional_campaigns')
+              .select(`
+                *,
+                campaign_products (
+                  id,
+                  campaign_id,
+                  product_id,
+                  campaign_price,
+                  custom_image,
+                  custom_name
+                )
+              `)
+              .order('priority', { ascending: false });
 
-        if (!error && data && data.value) {
-          const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
-          if (Array.isArray(parsed)) {
-            freshData = parsed;
+            if (!dbErr && Array.isArray(dbData) && dbData.length > 0) {
+              freshData = dbData.map(r => {
+                const cProds = Array.isArray(r.campaign_products) ? r.campaign_products : [];
+                return {
+                  id: r.id,
+                  title: r.title,
+                  description: r.description || '',
+                  banner_image: r.banner_image,
+                  start_at: r.start_at,
+                  end_at: r.end_at,
+                  status: this.computeStatus({
+                    status: r.status || 'active',
+                    start_at: r.start_at,
+                    end_at: r.end_at
+                  } as any),
+                  product_ids: cProds.map((cp: any) => cp.product_id).filter(Boolean),
+                  campaign_products: cProds,
+                  coupon: r.coupon_code ? {
+                    code: r.coupon_code,
+                    type: r.coupon_type || 'percentage',
+                    value: Number(r.coupon_value) || 0,
+                    min_order: Number(r.coupon_min_order) || 0,
+                    auto_apply: !!r.coupon_auto_apply,
+                    free_item_id: r.coupon_free_item_id,
+                    free_item_quantity: r.coupon_free_item_quantity,
+                    gift_url: r.coupon_gift_url
+                  } : null,
+                  is_flash_deal: !!r.is_flash_deal,
+                  priority: Number(r.priority) || 1,
+                  created_at: r.created_at,
+                  updated_at: r.updated_at
+                };
+              });
+            }
+          } catch (_) {}
+        }
+
+        // Fallback 2: direct Supabase query on app_settings
+        if (!freshData) {
+          const { data, error } = await supabase
+            .from('app_settings')
+            .select('value')
+            .eq('id', STORE_KEY)
+            .maybeSingle();
+
+          if (!error && data && data.value) {
+            const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
+            if (Array.isArray(parsed)) {
+              freshData = parsed;
+            }
           }
         }
-      }
 
-      if (Array.isArray(freshData)) {
-        let resolved = freshData.map(c => ({
-          ...c,
-          status: this.computeStatus(c)
-        }));
+        if (Array.isArray(freshData)) {
+          let resolved = freshData.map(c => ({
+            ...c,
+            status: this.computeStatus(c)
+          }));
 
-        if (!includeAll) {
-          resolved = resolved.filter(c => c.status === 'active');
+          if (!includeAll) {
+            resolved = resolved.filter(c => c.status === 'active');
+          }
+
+          campaignsMemCache = { data: resolved, ts: Date.now(), includeAll };
+          localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(resolved));
+          if (onUpdate) onUpdate(resolved);
+          return resolved;
         }
-
-        localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(resolved));
-        if (onUpdate) onUpdate(resolved);
-        return resolved;
+      } catch (err) {
+        console.warn('[CampaignService] Error loading fresh campaigns:', err);
       }
-    } catch (err) {
-      console.warn('[CampaignService] Error loading fresh campaigns:', err);
-    }
 
-    return includeAll ? cachedList : cachedList.filter(c => c.status === 'active');
+      return includeAll ? cachedList : cachedList.filter(c => c.status === 'active');
+    });
   }
 
   /**

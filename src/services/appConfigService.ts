@@ -1,6 +1,7 @@
 import { AppConfig, BakeryLocation, ClosureDetails } from '../types';
 import { safeTrim, safeTrimLowerCase } from '../utils/string';
 import { liveAlertService } from './liveAlertService';
+import { supabase } from '../supabase';
 export type { AppConfig, BakeryLocation, ClosureDetails };
 
 const defaultParams: AppConfig = { 
@@ -52,11 +53,11 @@ let currentListeners: Array<(config: AppConfig) => void> = [];
 let pollingInterval: any = null;
 let supabaseSubscription: any = null;
 let isSubscribingSupabase = false;
+let inFlightConfigPromise: Promise<AppConfig> | null = null;
 
 // Fetch current active user authentication token from active Supabase session
 const getAuthToken = async (): Promise<string | null> => {
   try {
-    const { supabase } = await import('../supabase');
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token || null;
     if (token && token !== 'null' && token !== 'undefined') {
@@ -141,8 +142,6 @@ const startSupabaseRealtime = async () => {
   isSubscribingSupabase = true;
 
   try {
-    const { supabase } = await import('../supabase');
-    
     const channel = supabase.channel('app-settings-realtime')
       .on('postgres_changes', {
         event: '*',
@@ -188,7 +187,6 @@ const startSupabaseRealtime = async () => {
 const stopSupabaseRealtime = async () => {
   if (supabaseSubscription) {
     try {
-      const { supabase } = await import('../supabase');
       await supabase.removeChannel(supabaseSubscription);
     } catch (e) {
       console.warn('[appConfigService] Error removing Supabase Realtime subscription:', e);
@@ -243,7 +241,7 @@ export const appConfigService = {
             }
           }
         } catch (err) {}
-      }, 20000); // 20s gentle polling fallback for production-grade efficiency
+      }, 60000); // 60s gentle polling fallback when Realtime is active
     }
 
     return () => {
@@ -562,49 +560,58 @@ export const appConfigService = {
   },
 
   getConfig: async (): Promise<AppConfig> => {
-    let backendConfig: AppConfig | null = null;
-
-    try {
-      const response = await fetchWithRetry('/api/config');
-      if (response.ok) {
-        const data = await response.json().catch(() => null);
-        if (data) {
-          backendConfig = data.config || data;
-        }
-      }
-    } catch (error) {
-      console.warn('[appConfigService] Error in getConfig backend fetch:', error);
+    if (inFlightConfigPromise) {
+      return inFlightConfigPromise;
     }
 
-    if (!backendConfig) {
+    inFlightConfigPromise = (async () => {
+      let backendConfig: AppConfig | null = null;
+
       try {
-        const { supabase } = await import('../supabase');
-        const { data, error } = await supabase
-          .from('app_settings')
-          .select('value')
-          .eq('id', '1')
-          .maybeSingle();
-        if (!error && data && data.value) {
-          const val = data.value;
-          backendConfig = typeof val === 'string' ? JSON.parse(val) : val;
-          console.log('[appConfigService] Direct Supabase config read fallback successful:', backendConfig);
+        const response = await fetchWithRetry('/api/config');
+        if (response.ok) {
+          const data = await response.json().catch(() => null);
+          if (data) {
+            backendConfig = data.config || data;
+          }
         }
-      } catch (err) {
-        console.warn('[appConfigService] Direct Supabase config read fallback failed:', err);
+      } catch (error) {
+        console.warn('[appConfigService] Error in getConfig backend fetch:', error);
       }
-    }
 
-    let latestConfig: AppConfig;
-    if (backendConfig) {
-      latestConfig = { ...defaultParams, ...backendConfig };
-    } else {
-      latestConfig = { ...defaultParams, ...currentConfig };
-    }
+      if (!backendConfig) {
+        try {
+          const { data, error } = await supabase
+            .from('app_settings')
+            .select('value')
+            .eq('id', '1')
+            .maybeSingle();
+          if (!error && data && data.value) {
+            const val = data.value;
+            backendConfig = typeof val === 'string' ? JSON.parse(val) : val;
+            console.log('[appConfigService] Direct Supabase config read fallback successful:', backendConfig);
+          }
+        } catch (err) {
+          console.warn('[appConfigService] Direct Supabase config read fallback failed:', err);
+        }
+      }
 
-    currentConfig = latestConfig;
-    localStorage.setItem('app_config_cache', JSON.stringify(latestConfig));
-    localStorage.setItem('admin_config_cache', JSON.stringify(latestConfig));
-    return latestConfig;
+      let latestConfig: AppConfig;
+      if (backendConfig) {
+        latestConfig = { ...defaultParams, ...backendConfig };
+      } else {
+        latestConfig = { ...defaultParams, ...currentConfig };
+      }
+
+      currentConfig = latestConfig;
+      localStorage.setItem('app_config_cache', JSON.stringify(latestConfig));
+      localStorage.setItem('admin_config_cache', JSON.stringify(latestConfig));
+      return latestConfig;
+    })().finally(() => {
+      inFlightConfigPromise = null;
+    });
+
+    return inFlightConfigPromise;
   }
 };
 

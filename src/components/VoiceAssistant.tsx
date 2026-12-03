@@ -20,7 +20,12 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import confetti from 'canvas-confetti';
+
+const triggerConfetti = (options: any) => {
+  import('canvas-confetti')
+    .then((m) => m.default(options))
+    .catch(() => {});
+};
 
 import { safeTrim, safeTrimLowerCase } from '../utils/string';
 
@@ -199,7 +204,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                 for (let i = 0; i < quantity; i++) {
                   addToCart(matchedItem);
                 }
-                confetti({
+                triggerConfetti({
                   particleCount: 80,
                   spread: 80,
                   origin: { y: 0.6 }
@@ -218,7 +223,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
           case 'CLEAR_CART':
             playSynthBeep('success');
             clearCart();
-            confetti({ particleCount: 30, spread: 50 });
+            triggerConfetti({ particleCount: 30, spread: 50 });
             toast.success('All items cleared from basket.');
             break;
           case 'OPEN_CART':
@@ -285,7 +290,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
     if (text.includes('clear cart') || text.includes('empty cart') || text.includes('empty my basket') || text.includes('clear my basket')) {
       playSynthBeep('success');
       clearCart();
-      confetti({ particleCount: 40, spread: 60 });
+      triggerConfetti({ particleCount: 40, spread: 60 });
       setFeedbackMsg('Your cart has been completely emptied.');
       speakLocal('I have emptied your cart.');
       toast.success('Cart cleared successfully!');
@@ -379,7 +384,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
         for (let i = 0; i < quantityParsed; i++) {
           addToCart(matchedItem);
         }
-        confetti({
+        triggerConfetti({
           particleCount: 80,
           spread: 80,
           origin: { y: 0.6 }

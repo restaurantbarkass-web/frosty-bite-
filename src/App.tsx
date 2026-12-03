@@ -2,52 +2,45 @@ import React, { useState, useEffect, Suspense, useCallback } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, useNavigate, Navigate, Link } from 'react-router-dom';
 import { CartProvider } from './context/CartContext';
 import { AuthProvider } from './context/AuthContext';
-import { GeofenceProvider, useGeofence } from './context/GeofenceContext';
-import { LockedGeofenceScreen } from './components/LockedGeofenceScreen';
-import { MenuProvider } from './context/MenuContext';
+import { GeofenceProvider } from './context/GeofenceContext';
+import { MenuProvider, useMenu } from './context/MenuContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { ThemeProvider } from './context/ThemeContext';
-import { ConfigProvider, useConfig } from './context/ConfigContext';
+import { ConfigProvider } from './context/ConfigContext';
 import { useAppConfig } from './hooks/useAppConfig';
-import { BootProvider, useBoot, BootState } from './context/BootContext';
-import { VersionProvider } from './context/VersionContext';
+import { BootProvider } from './context/BootContext';
+import { VersionProvider, useVersion } from './context/VersionContext';
 import { CustomToaster } from './components/CustomToaster';
 import { toast } from 'react-hot-toast';
-import { Navbar } from './components/Navbar';
 import { BottomNav } from './components/BottomNav';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { LoadingScreen } from './components/LoadingScreen';
 import { LocalErrorBoundary } from './components/LocalErrorBoundary';
 import { CategoriesPageSkeleton } from './components/CategoriesPageSkeleton';
 import { ProductPageSkeleton } from './components/ProductPageSkeleton';
-import { IntroSplash } from './components/IntroSplash';
-import { OnboardingSlider } from './components/OnboardingSlider';
-import { AppUpdateScreen } from './components/AppUpdateScreen';
-import { StoreStatusAlertModal } from './components/StoreStatusAlertModal';
 import { FlyingCartOverlay } from './components/FlyingCartOverlay';
 import { RESTAURANT_WHATSAPP } from './constants';
-import { motion, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
-import { Instagram, ShieldAlert } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 
 import { Logo } from './components/Logo';
 import { PerformanceTierProvider } from './context/PerformanceTierContext';
-import { NotificationPermissionBanner } from './components/NotificationPermissionBanner';
 import { isSupabaseConfigured } from './supabase';
 
 import { useAuth } from './context/AuthContext';
-import { useCart, useCartActions } from './context/CartContext';
-import { useMenu } from './context/MenuContext';
+import { useCart } from './context/CartContext';
 import { PremiumModeProvider, usePremiumMode } from './context/PremiumModeContext';
-import { PremiumTransitionOverlay } from './components/PremiumTransitionOverlay';
-import { FloatingCartBar } from './components/FloatingCartBar';
 import { filterProductsByMode } from './utils/productModeFilter';
-import { requestForToken, subscribeToMessages } from './utils/messaging';
+import { liveAlertService } from './services/liveAlertService';
 import { lazyWithRetry } from './utils/lazyWithRetry';
+
+const PremiumTransitionOverlay = lazyWithRetry(() => import('./components/PremiumTransitionOverlay'));
+const FloatingCartBar = lazyWithRetry(() => import('./components/FloatingCartBar').then(m => ({ default: m.FloatingCartBar })));
 
 const Home = lazyWithRetry(() => import('./pages/HomePage'));
 
 const CategoriesPage = lazyWithRetry(() => import('./pages/CategoriesPage'));
+const CartPage = lazyWithRetry(() => import('./pages/CartPage'));
 const Offers = lazyWithRetry(() => import('./pages/Offers'));
 const Checkout = lazyWithRetry(() => import('./pages/Checkout'));
 const Profile = lazyWithRetry(() => import('./pages/Profile'));
@@ -60,6 +53,11 @@ const Notifications = lazyWithRetry(() => import('./pages/Notifications'));
 const FAQ = lazyWithRetry(() => import('./pages/FAQ'));
 const NotFound = lazyWithRetry(() => import('./pages/NotFound'));
 const CartSidebar = lazyWithRetry(() => import('./components/CartSidebar'));
+const Navbar = lazyWithRetry(() => import('./components/Navbar'));
+const OnboardingSlider = lazyWithRetry(() => import('./components/OnboardingSlider').then(m => ({ default: m.OnboardingSlider })));
+const AppUpdateScreen = lazyWithRetry(() => import('./components/AppUpdateScreen'));
+const StoreStatusAlertModal = lazyWithRetry(() => import('./components/StoreStatusAlertModal'));
+const NotificationPermissionBanner = lazyWithRetry(() => import('./components/NotificationPermissionBanner').then(m => ({ default: m.NotificationPermissionBanner })));
 
 const UPICheckout = lazyWithRetry(() => import('./pages/UPICheckout'));
 const OrderTracking = lazyWithRetry(() => import('./pages/OrderTracking'));
@@ -73,30 +71,14 @@ const FreeClaimPage = lazyWithRetry(() => import('./pages/FreeClaimPage').then(m
 
 const PageLoader = () => (
   <div className="fixed top-0 left-0 right-0 z-[110] pointer-events-none">
-    <div className="h-1 w-full bg-stone-200/50 relative overflow-hidden backdrop-blur-xs">
-      <motion.div 
-        animate={{ 
-          x: ["-100%", "200%"] 
-        }}
-        transition={{ 
-          duration: 1.2, 
-          repeat: Infinity, 
-          ease: [0.4, 0, 0.2, 1] 
-        }}
-        className="absolute top-0 bottom-0 w-1/2 bg-gradient-to-r from-transparent via-[#E76A54] to-amber-400 rounded-full shadow-[0_0_12px_rgba(231,106,84,0.7)]"
+    <div className="h-1 w-full bg-stone-200/50 relative overflow-hidden">
+      <div
+        className="absolute top-0 bottom-0 w-1/2 bg-gradient-to-r from-transparent via-[#E76A54] to-amber-400 rounded-full"
+        style={{ animation: 'initial-progress 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite' }}
       />
     </div>
   </div>
 );
-
-const CartPageRoute: React.FC = () => {
-  const { setIsCartOpen } = useCartActions();
-  useEffect(() => {
-    setIsCartOpen(true);
-  }, [setIsCartOpen]);
-
-  return <Home />;
-};
 
 const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isAdmin, loading, authStatus } = useAuth();
@@ -110,19 +92,54 @@ const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
 };
 
 function AppContent() {
-  const { user, isVerified, isAdmin, loading } = useAuth();
-  const { isCheckingPosition, isAllowed } = useGeofence();
-  const { geofencingEnabled } = useAppConfig();
-  const { isCartOpen, setIsCartOpen } = useCart();
-  const { items, loading: menuLoading } = useMenu();
-  const { mode } = usePremiumMode();
+  const { user, isVerified, isAdmin } = useAuth();
+  const { isOrderingOpen } = useAppConfig();
+  const { isUpdateAvailable } = useVersion();
+  const { isCartOpen, setIsCartOpen, totalItems } = useCart();
+  const { items } = useMenu();
+  const { mode, isTransitioning } = usePremiumMode();
   const modeItems = React.useMemo(() => filterProductsByMode(items, mode), [items, mode]);
   const [isSearching, setIsSearching] = useState(false);
   const [isSearchOverlayOpen, setIsSearchOverlayOpen] = useState(false);
   const [isBottomNavVisible, setIsBottomNavVisible] = useState(true);
+  const [hasOpenedCart, setHasOpenedCart] = useState(false);
+  const [shouldLoadStoreAlert, setShouldLoadStoreAlert] = useState(false);
+  const [shouldLoadNotifBanner, setShouldLoadNotifBanner] = useState(false);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' ? !navigator.onLine : false);
   const [showVerificationBanner, setShowVerificationBanner] = useState(true);
+
+  useEffect(() => {
+    if (isCartOpen) setHasOpenedCart(true);
+  }, [isCartOpen]);
+
+  useEffect(() => {
+    if (!isOrderingOpen) {
+      setShouldLoadStoreAlert(true);
+    }
+  }, [isOrderingOpen]);
+
+  useEffect(() => {
+    const unsubscribe = liveAlertService.subscribe((event) => {
+      if (event.type === 'STORE_CLOSED' || event.type === 'CUSTOM_ANNOUNCEMENT') {
+        setShouldLoadStoreAlert(true);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (window.Notification.permission === 'default') {
+      try {
+        const dismissedUntil = localStorage.getItem('frostybite_push_prompt_dismissed_until');
+        if (!dismissedUntil || Date.now() > Number(dismissedUntil)) {
+          const timer = setTimeout(() => setShouldLoadNotifBanner(true), 3000);
+          return () => clearTimeout(timer);
+        }
+      } catch {}
+    }
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -192,33 +209,41 @@ function AppContent() {
   useEffect(() => {
     if (!user) return;
 
-    // Request customer notification permission and register token
-    const setupCustomerNotifications = async () => {
-      try {
-        const token = await requestForToken();
-        if (token) {
-          console.log('[FCM] Customer notifications initialized successfully');
-        }
-      } catch (err) {
-        console.warn('[FCM] Customer notification initialization failed:', err);
-      }
-    };
-
-    setupCustomerNotifications();
-
-    // Set up foreground message listener
     let active = true;
-    const unsubscribeFCM = subscribeToMessages((payload) => {
-      if (active && payload?.notification) {
-        toast.success(`${payload.notification.title}: ${payload.notification.body}`, {
-          duration: 8000,
-          icon: '📣'
+    let unsubscribeFCM = () => {};
+
+    // Defer push notification setup slightly so initial render and main route are prioritized
+    const initTimer = window.setTimeout(async () => {
+      if (!active) return;
+      try {
+        const { requestForToken, subscribeToMessages } = await import('./utils/messaging');
+        if (!active) return;
+        try {
+          const token = await requestForToken();
+          if (token && active) {
+            console.log('[FCM] Customer notifications initialized successfully');
+          }
+        } catch (err) {
+          console.warn('[FCM] Customer notification initialization failed:', err);
+        }
+
+        if (!active) return;
+        unsubscribeFCM = subscribeToMessages((payload) => {
+          if (active && payload?.notification) {
+            toast.success(`${payload.notification.title}: ${payload.notification.body}`, {
+              duration: 8000,
+              icon: '📣'
+            });
+          }
         });
+      } catch (err) {
+        console.warn('[FCM] Lazy messaging import failed:', err);
       }
-    });
+    }, 800);
 
     return () => {
       active = false;
+      window.clearTimeout(initTimer);
       unsubscribeFCM();
     };
   }, [user?.uid || user?.id]);
@@ -278,15 +303,15 @@ function AppContent() {
   const isLoyaltyPage = location.pathname.startsWith('/loyalty') || location.pathname.startsWith('/claim-reward');
   
   const isHomePage = location.pathname === '/' || location.pathname === '/index.html' || location.pathname === '/categories';
-  const showCartSidebar = !isAdminPage && !isAuthPage && !isUPICheckoutPage && !isCheckoutPage && !isFeedbackPage && !isLoyaltyPage;
-  const showNavbar = !isHomePage && !isAdminPage && !isAuthPage && !isUPICheckoutPage && !isProductPage && !isFeedbackPage && !isCampaignPage && !isLoyaltyPage;
+  const isCartRoute = location.pathname === '/cart';
+  const showCartSidebar = !isAdminPage && !isAuthPage && !isUPICheckoutPage && !isCheckoutPage && !isFeedbackPage && !isLoyaltyPage && !isCartRoute;
+  const showNavbar = !isHomePage && !isAdminPage && !isAuthPage && !isUPICheckoutPage && !isProductPage && !isFeedbackPage && !isCampaignPage && !isLoyaltyPage && !isCartRoute;
   const hideNavFooter = isAdminPage || isProductPage || isSearching || isAuthPage || isUPICheckoutPage || isCheckoutPage || isFeedbackPage || isLoyaltyPage;
   const isOrderConfirmationOrTrackingPage =
     location.pathname.startsWith('/order-tracking') ||
     location.pathname.startsWith('/track') ||
     /^\/orders\/.+/.test(location.pathname);
   const isAccountDeletionPage = location.pathname.startsWith('/delete-account');
-  const isCartRoute = location.pathname === '/cart';
   const isBottomNavRendered = !hideNavFooter && !isCartOpen && location.pathname !== '/profile';
   const hideFloatingCartBar =
     hideNavFooter ||
@@ -296,9 +321,6 @@ function AppContent() {
     isSearchOverlayOpen ||
     showOnboarding;
 
-  const { bootState } = useBoot();
-
-  // 1. Instant App Render (No blocking splash video)
   // Non-blocking background sync handles boot, profile, and geofence updates.
 
   // 3. STRICT Geofence Location Lock: Temporarily disabled (geofencing service deactivated, ready for reactivation)
@@ -321,13 +343,17 @@ function AppContent() {
       }
     >
       <CustomToaster />
-      <PremiumTransitionOverlay />
+      {isTransitioning && (
+        <Suspense fallback={null}>
+          <PremiumTransitionOverlay />
+        </Suspense>
+      )}
       
-      <AnimatePresence>
-        {showOnboarding && (
+      {showOnboarding && (
+        <Suspense fallback={null}>
           <OnboardingSlider onComplete={handleOnboardingComplete} />
-        )}
-      </AnimatePresence>
+        </Suspense>
+      )}
       
       {isOffline && (
         <div className="bg-amber-600 text-white font-sans px-4 py-2.5 text-center text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 relative z-[100] shadow-md transition-all">
@@ -364,8 +390,12 @@ function AppContent() {
         </div>
       )}
 
-      {showNavbar && location.pathname !== '/profile' && <Navbar onCartClick={() => setIsCartOpen(true)} onSearchClick={() => setIsSearchOverlayOpen(true)} />}
-      {showCartSidebar && (
+      {showNavbar && location.pathname !== '/profile' && (
+        <Suspense fallback={null}>
+          <Navbar onCartClick={() => setIsCartOpen(true)} onSearchClick={() => setIsSearchOverlayOpen(true)} />
+        </Suspense>
+      )}
+      {showCartSidebar && hasOpenedCart && (
         <Suspense fallback={null}>
           <CartSidebar />
         </Suspense>
@@ -376,10 +406,14 @@ function AppContent() {
           onVisibilityChange={setIsBottomNavVisible}
         />
       )}
-      <FloatingCartBar
-        isBottomNavVisible={isBottomNavRendered && isBottomNavVisible}
-        isHidden={hideFloatingCartBar}
-      />
+      {totalItems > 0 && !hideFloatingCartBar && (
+        <Suspense fallback={null}>
+          <FloatingCartBar
+            isBottomNavVisible={isBottomNavRendered && isBottomNavVisible}
+            isHidden={hideFloatingCartBar}
+          />
+        </Suspense>
+      )}
       <FlyingCartOverlay />
       
       {isSearchOverlayOpen && (
@@ -405,30 +439,22 @@ function AppContent() {
         {/* IntroSplash is rendered full-screen on initial page mount */}
 
         <Suspense fallback={<PageLoader />}>
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={location.pathname}
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-              className="flex-1 flex flex-col w-full h-full"
-            >
-              <Routes location={location}>
-                <Route path="/" element={<LocalErrorBoundary fallbackName="Home Page"><Home /></LocalErrorBoundary>} />
-                <Route path="/index.html" element={<LocalErrorBoundary fallbackName="Home Page"><Home /></LocalErrorBoundary>} />
-                <Route path="/categories" element={
-                  <LocalErrorBoundary fallbackName="Categories Page">
-                    <Suspense fallback={<CategoriesPageSkeleton />}>
-                      <CategoriesPage />
-                    </Suspense>
-                  </LocalErrorBoundary>
-                } />
-                <Route path="/cart" element={
-                  <LocalErrorBoundary fallbackName="Cart Page">
-                    <CartPageRoute />
-                  </LocalErrorBoundary>
-                } />
+          <div className="flex-1 flex flex-col w-full h-full">
+            <Routes>
+              <Route path="/" element={<LocalErrorBoundary fallbackName="Home Page"><Home /></LocalErrorBoundary>} />
+              <Route path="/index.html" element={<LocalErrorBoundary fallbackName="Home Page"><Home /></LocalErrorBoundary>} />
+              <Route path="/categories" element={
+                <LocalErrorBoundary fallbackName="Categories Page">
+                  <Suspense fallback={<CategoriesPageSkeleton />}>
+                    <CategoriesPage />
+                  </Suspense>
+                </LocalErrorBoundary>
+              } />
+              <Route path="/cart" element={
+                <LocalErrorBoundary fallbackName="Cart Page">
+                  <CartPage />
+                </LocalErrorBoundary>
+              } />
                 <Route path="/login" element={
                   <PublicOnlyRoute>
                     <LocalErrorBoundary fallbackName="Login Page"><Login /></LocalErrorBoundary>
@@ -518,8 +544,7 @@ function AppContent() {
                 <Route path="/claim-reward/:code" element={<LocalErrorBoundary fallbackName="Free Claim Page"><FreeClaimPage /></LocalErrorBoundary>} />
                 <Route path="*" element={<LocalErrorBoundary fallbackName="Not Found Page"><NotFound /></LocalErrorBoundary>} />
               </Routes>
-            </motion.div>
-          </AnimatePresence>
+          </div>
         </Suspense>
       </main>
 
@@ -586,9 +611,21 @@ function AppContent() {
       )}
 
 
-      <NotificationPermissionBanner />
-      <StoreStatusAlertModal />
-      <AppUpdateScreen />
+      {shouldLoadNotifBanner && (
+        <Suspense fallback={null}>
+          <NotificationPermissionBanner />
+        </Suspense>
+      )}
+      {shouldLoadStoreAlert && (
+        <Suspense fallback={null}>
+          <StoreStatusAlertModal />
+        </Suspense>
+      )}
+      {isUpdateAvailable && (
+        <Suspense fallback={null}>
+          <AppUpdateScreen />
+        </Suspense>
+      )}
     </div>
   );
 }

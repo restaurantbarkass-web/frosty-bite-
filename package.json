@@ -11,6 +11,7 @@
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && esbuild server/app.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/app.cjs",
     "start": "node dist/server.cjs",
     "lint": "tsc --noEmit",
+    "test": "tsx --test tests/frontend.unit.test.ts",
     "version:bump": "node scripts/version-manager.js",
     "version:dev": "node scripts/version-manager.js --stage=dev --type=minor --no-git",
     "version:beta": "node scripts/version-manager.js --stage=beta --type=minor",

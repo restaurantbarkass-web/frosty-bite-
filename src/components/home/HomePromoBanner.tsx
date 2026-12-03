@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Tag, ChevronLeft, ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { supabase } from '../../supabase';
+import { CacheManager } from '../../core/cache/CacheManager';
+import { CacheKeys, CacheNamespace } from '../../core/cache/CacheKeys';
 import toast from 'react-hot-toast';
 
 interface CouponItem {
@@ -56,45 +58,57 @@ export const HomePromoBanner: React.FC<HomePromoBannerProps> = ({ onOrderNow }) 
     return true;
   }, []);
 
-  const fetchRealCoupons = useCallback(async () => {
+  const fetchRealCoupons = useCallback(async (forceFresh = false) => {
     try {
-      // 1. Fetch only active, public coupons directly from the coupons table
-      const { data, error } = await supabase
-        .from('coupons')
-        .select('*')
-        .eq('status', 'active')
-        .eq('is_hidden', false)
-        .order('created_at', { ascending: false });
+      const { data: activeList } = await CacheManager.staleWhileRevalidate<CouponItem[]>(
+        CacheKeys.COUPONS,
+        async () => {
+          const { data, error } = await supabase
+            .from('coupons')
+            .select('*')
+            .eq('status', 'active')
+            .eq('is_hidden', false)
+            .order('created_at', { ascending: false });
 
-      if (error) {
-        console.warn('[HomePromoBanner] Supabase coupons error:', error.message);
-      }
-
-      let activeList = (data || []).filter(isValidAdminCoupon);
-
-      // Cache real coupons locally for snappy page reloads
-      if (activeList.length > 0) {
-        try {
-          localStorage.setItem('coupons_cache', JSON.stringify({ data: activeList, timestamp: Date.now() }));
-        } catch (_) {}
-      } else {
-        // Check if cached items exist and are still valid
-        try {
-          const cached = JSON.parse(localStorage.getItem('coupons_cache') || '{}');
-          if (Array.isArray(cached.data)) {
-            activeList = cached.data.filter(isValidAdminCoupon);
+          if (error) {
+            console.warn('[HomePromoBanner] Supabase coupons error:', error.message);
           }
-        } catch (_) {}
-      }
 
-      // Sort: First-order coupons first, then newest
-      activeList.sort((a, b) => {
-        if (a.is_first_order_only && !b.is_first_order_only) return -1;
-        if (!a.is_first_order_only && b.is_first_order_only) return 1;
-        return (new Date(b.created_at || 0).getTime()) - (new Date(a.created_at || 0).getTime());
-      });
+          let list = (data || []).filter(isValidAdminCoupon);
 
-      setCoupons(activeList);
+          if (list.length > 0) {
+            try {
+              localStorage.setItem('coupons_cache', JSON.stringify({ data: list, timestamp: Date.now() }));
+            } catch (_) {}
+          } else {
+            try {
+              const cached = JSON.parse(localStorage.getItem('coupons_cache') || '{}');
+              if (Array.isArray(cached.data)) {
+                list = cached.data.filter(isValidAdminCoupon);
+              }
+            } catch (_) {}
+          }
+
+          list.sort((a, b) => {
+            if (a.is_first_order_only && !b.is_first_order_only) return -1;
+            if (!a.is_first_order_only && b.is_first_order_only) return 1;
+            return (new Date(b.created_at || 0).getTime()) - (new Date(a.created_at || 0).getTime());
+          });
+
+          return list;
+        },
+        CacheNamespace.STORE,
+        {
+          forceFresh,
+          ttlMs: 5 * 60 * 1000,
+          onUpdate: (fresh) => {
+            setCoupons((fresh || []).filter(isValidAdminCoupon));
+            setCurrentIndex(0);
+          }
+        }
+      );
+
+      setCoupons((activeList || []).filter(isValidAdminCoupon));
       setCurrentIndex(0);
     } catch (err) {
       console.warn('[HomePromoBanner] Failed to load admin coupons:', err);
@@ -105,25 +119,27 @@ export const HomePromoBanner: React.FC<HomePromoBannerProps> = ({ onOrderNow }) 
   }, [isValidAdminCoupon]);
 
   useEffect(() => {
-    fetchRealCoupons();
+    let mounted = true;
+    fetchRealCoupons(false);
 
     // Subscribe to real-time changes in coupons table so admin updates appear instantly
     const couponChannel = supabase
       .channel('home_promo_real_coupons_channel')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'coupons' }, () => {
-        fetchRealCoupons();
+        if (mounted) fetchRealCoupons(true);
       })
       .subscribe();
 
     // Listen to local storage sync events across tabs
     const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === 'coupons_cache') {
-        fetchRealCoupons();
+      if (e.key === 'coupons_cache' && mounted) {
+        fetchRealCoupons(false);
       }
     };
     window.addEventListener('storage', handleStorageChange);
 
     return () => {
+      mounted = false;
       supabase.removeChannel(couponChannel);
       window.removeEventListener('storage', handleStorageChange);
     };

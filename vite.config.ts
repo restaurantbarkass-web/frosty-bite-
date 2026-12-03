@@ -52,7 +52,6 @@ export default defineConfig(({ mode }) => {
         'react-router-dom',
         'motion/react',
         'lucide-react',
-        'canvas-confetti',
         'react-hot-toast'
       ],
     },
@@ -60,19 +59,39 @@ export default defineConfig(({ mode }) => {
       outDir: 'dist',
       emptyOutDir: true,
       sourcemap: false,
-      chunkSizeWarningLimit: 3000,
+      chunkSizeWarningLimit: 1200,
       rollupOptions: {
         output: {
           manualChunks(id) {
             if (id.includes('node_modules')) {
+              if (
+                id.includes('/react/') ||
+                id.includes('\\react\\') ||
+                id.includes('/react-dom/') ||
+                id.includes('\\react-dom\\') ||
+                id.includes('/scheduler/') ||
+                id.includes('\\scheduler\\') ||
+                id.includes('react-router') ||
+                id.includes('/clsx/') ||
+                id.includes('\\clsx\\') ||
+                id.includes('tailwind-merge')
+              ) {
+                return 'vendor-react';
+              }
               if (id.includes('maplibre') || id.includes('mapbox')) {
                 return 'vendor-maps';
               }
-              if (id.includes('recharts') || id.includes('d3')) {
+              if (id.includes('recharts') || id.includes('/d3-') || id.includes('\\d3-')) {
                 return 'vendor-charts';
               }
+              if (id.includes('firebase/messaging') || id.includes('@firebase/messaging')) {
+                return 'vendor-firebase-messaging';
+              }
+              if (id.includes('firebase/firestore') || id.includes('@firebase/firestore')) {
+                return 'vendor-firebase-firestore';
+              }
               if (id.includes('firebase') || id.includes('@firebase')) {
-                return 'vendor-firebase';
+                return 'vendor-firebase-auth';
               }
               if (id.includes('supabase') || id.includes('@supabase')) {
                 return 'vendor-supabase';
@@ -83,7 +102,7 @@ export default defineConfig(({ mode }) => {
               if (id.includes('jspdf')) {
                 return 'vendor-pdf';
               }
-              if (id.includes('lottie') || id.includes('lottie-react') || id.includes('lottie-web') || id.includes('canvas-confetti')) {
+              if (id.includes('lottie') || id.includes('lottie-react') || id.includes('lottie-web')) {
                 return 'vendor-lottie';
               }
               if (id.includes('turf') || id.includes('@turf')) {
@@ -92,8 +111,8 @@ export default defineConfig(({ mode }) => {
               if (id.includes('@google/genai')) {
                 return 'vendor-genai';
               }
-              if (id.includes('gsap') || id.includes('motion')) {
-                return 'vendor-animation';
+              if (id.includes('motion') || id.includes('framer-motion')) {
+                return 'vendor-motion';
               }
               if (id.includes('@dicebear')) {
                 return 'vendor-dicebear';

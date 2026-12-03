@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ToggleRight, ToggleLeft, Check } from 'lucide-react';
 import { V2Locality, V2City, V2Pincode } from './GeofencingV2Manager';
 import { AdminLocationAutocomplete } from './AdminLocationAutocomplete';
-import { MapLibreBoundaryEditor } from './MapLibreBoundaryEditor';
+const MapLibreBoundaryEditor = React.lazy(() => import('./MapLibreBoundaryEditor').then(m => ({ default: m.MapLibreBoundaryEditor })));
 
 interface UnifiedLocalityModalProps {
   existingLocality?: V2Locality | null;
@@ -147,14 +147,16 @@ export const UnifiedLocalityModal: React.FC<UnifiedLocalityModalProps> = ({
       
       {/* Map Side */}
       <div className="flex flex-1 w-full h-[40vh] md:h-full md:max-h-[80vh] rounded-2xl overflow-hidden border border-stone-200 shadow-xl">
-        <MapLibreBoundaryEditor
-          title="Locality Boundary"
-          hideHeader={true}
-          hideSearch={true}
-          centerOverride={mapCenter}
-          initialBoundary={form.boundary}
-          onChangeBoundary={(b) => setForm(prev => ({ ...prev, boundary: b }))}
-        />
+        <React.Suspense fallback={<div className="w-full h-full bg-stone-100 animate-pulse" />}>
+          <MapLibreBoundaryEditor
+            title="Locality Boundary"
+            hideHeader={true}
+            hideSearch={true}
+            centerOverride={mapCenter}
+            initialBoundary={form.boundary}
+            onChangeBoundary={(b) => setForm(prev => ({ ...prev, boundary: b }))}
+          />
+        </React.Suspense>
       </div>
     </div>
   );

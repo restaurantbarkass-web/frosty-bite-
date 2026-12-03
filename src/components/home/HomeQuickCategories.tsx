@@ -1,19 +1,23 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import { categoryService, Category, DEFAULT_BAKERY_CATEGORIES } from '../../services/categoryService';
+import { preloadRoute } from '../../utils/preload';
+import { optimizeImageUrl } from '../ui/OptimizedImage';
+import { usePerformanceTier } from '../../context/PerformanceTierContext';
+import { cn } from '../../lib/utils';
 
 interface HomeQuickCategoriesProps {
   activeCategory: string;
   onSelectCategory: (category: string) => void;
 }
 
-export const HomeQuickCategories: React.FC<HomeQuickCategoriesProps> = ({
+export const HomeQuickCategories: React.FC<HomeQuickCategoriesProps> = React.memo(({
   activeCategory,
   onSelectCategory,
 }) => {
   const navigate = useNavigate();
+  const { disableHeavyEffects, reduceMotion } = usePerformanceTier();
   const [categories, setCategories] = useState<Category[]>(DEFAULT_BAKERY_CATEGORIES);
   const [, setIsLoading] = useState(true);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -179,6 +183,8 @@ export const HomeQuickCategories: React.FC<HomeQuickCategoriesProps> = ({
           <button 
             type="button"
             onClick={handleViewAll}
+            onMouseEnter={() => preloadRoute('/categories')}
+            onTouchStart={() => preloadRoute('/categories')}
             className="text-sm font-bold text-[#E76A54] hover:text-[#d35842] flex items-center gap-1 transition-all cursor-pointer px-2.5 py-1 rounded-xl hover:bg-orange-50/80 active:scale-95"
           >
             <span>View all</span>
@@ -209,11 +215,12 @@ export const HomeQuickCategories: React.FC<HomeQuickCategoriesProps> = ({
           {(() => {
             const isAllActive = activeCategory.toLowerCase() === 'all';
             return (
-              <motion.div
-                whileHover={{ y: -3, scale: 1.03 }}
-                whileTap={{ scale: 0.95 }}
+              <div
                 onClick={() => handleSelect('All')}
-                className="snap-start shrink-0 w-[84px] sm:w-[94px] flex flex-col items-center cursor-pointer group/card"
+                className={cn(
+                  'snap-start shrink-0 w-[84px] sm:w-[94px] flex flex-col items-center cursor-pointer group/card transition-transform duration-200 transform-gpu',
+                  !reduceMotion && 'md:hover:-translate-y-0.5 md:hover:scale-[1.03] active:scale-95'
+                )}
               >
                 <div 
                   className={`w-[80px] sm:w-[90px] h-[80px] sm:h-[90px] rounded-2xl p-1 transition-all duration-300 relative overflow-hidden bg-white ${
@@ -224,15 +231,16 @@ export const HomeQuickCategories: React.FC<HomeQuickCategoriesProps> = ({
                 >
                   <div className="w-full h-full rounded-xl overflow-hidden relative bg-stone-100">
                     <img
-                      src="https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&q=80&w=800"
+                      src={optimizeImageUrl('https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&q=80&w=800', 400)}
                       alt="All Items"
                       className="w-full h-full object-cover group-hover/card:scale-110 transition-transform duration-500"
                       loading="lazy"
+                      decoding="async"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-stone-950/20 to-transparent pointer-events-none" />
                     
                     {/* Golden All Star Badge */}
-                    <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-stone-900/70 backdrop-blur-xs text-[9px] font-black uppercase text-amber-300 tracking-wider flex items-center gap-0.5">
+                    <div className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-stone-900/75 ${disableHeavyEffects ? '' : 'backdrop-blur-xs'} text-[9px] font-black uppercase text-amber-300 tracking-wider flex items-center gap-0.5`}>
                       <Sparkles size={8} />
                       <span>ALL</span>
                     </div>
@@ -251,7 +259,7 @@ export const HomeQuickCategories: React.FC<HomeQuickCategoriesProps> = ({
                 <span className="text-[10px] text-stone-400 font-mono leading-none mt-0.5">
                   Full Menu
                 </span>
-              </motion.div>
+              </div>
             );
           })()}
 
@@ -261,12 +269,13 @@ export const HomeQuickCategories: React.FC<HomeQuickCategoriesProps> = ({
                              activeCategory.toLowerCase() === item.slug.toLowerCase();
 
             return (
-              <motion.div
+              <div
                 key={item.id}
-                whileHover={{ y: -3, scale: 1.03 }}
-                whileTap={{ scale: 0.95 }}
                 onClick={() => handleSelect(item.name)}
-                className="snap-start shrink-0 w-[84px] sm:w-[94px] flex flex-col items-center cursor-pointer group/card"
+                className={cn(
+                  'snap-start shrink-0 w-[84px] sm:w-[94px] flex flex-col items-center cursor-pointer group/card transition-transform duration-200 transform-gpu',
+                  !reduceMotion && 'md:hover:-translate-y-0.5 md:hover:scale-[1.03] active:scale-95'
+                )}
               >
                 {/* Category Image Frame */}
                 <div 
@@ -278,12 +287,13 @@ export const HomeQuickCategories: React.FC<HomeQuickCategoriesProps> = ({
                 >
                   <div className="w-full h-full rounded-xl overflow-hidden relative bg-stone-100">
                     <img
-                      src={item.image}
+                      src={optimizeImageUrl(item.image, 400)}
                       alt={item.name}
                       className="w-full h-full object-cover group-hover/card:scale-110 transition-transform duration-500"
                       loading="lazy"
+                      decoding="async"
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&q=80&w=800';
+                        (e.target as HTMLImageElement).src = optimizeImageUrl('https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&q=80&w=800', 400);
                       }}
                     />
                     {/* Subtle bottom gradient overlay for depth */}
@@ -313,11 +323,13 @@ export const HomeQuickCategories: React.FC<HomeQuickCategoriesProps> = ({
                     Fresh
                   </span>
                 )}
-              </motion.div>
+              </div>
             );
           })}
         </div>
       </div>
     </section>
   );
-};
+});
+
+HomeQuickCategories.displayName = 'HomeQuickCategories';

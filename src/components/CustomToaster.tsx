@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { Toaster, toast, resolveValue, Toast } from 'react-hot-toast';
-import { motion } from 'motion/react';
 import {
   CheckCircle2,
   XCircle,
@@ -74,21 +73,10 @@ const CustomToast: React.FC<CustomToastProps> = ({ t }) => {
   };
 
   return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, y: -24, scale: 0.85 }}
-      animate={{
-        opacity: t.visible ? 1 : 0,
-        y: t.visible ? 0 : -16,
-        scale: t.visible ? 1 : 0.9,
-      }}
-      exit={{ opacity: 0, y: -20, scale: 0.85 }}
-      transition={{
-        type: 'spring',
-        damping: 20,
-        stiffness: 380,
-      }}
-      className={`pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl border text-stone-900 font-sans max-w-md w-full sm:w-auto ${getBorderAndGlow()}`}
+    <div
+      className={`pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl border text-stone-900 font-sans max-w-md w-full sm:w-auto transform-gpu transition-all duration-200 ease-out ${
+        t.visible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 -translate-y-4 scale-95'
+      } ${getBorderAndGlow()}`}
     >
       {/* Icon Pill */}
       <div className={`p-2 rounded-xl flex items-center justify-center shrink-0 ${getIconBg()}`}>
@@ -108,7 +96,7 @@ const CustomToast: React.FC<CustomToastProps> = ({ t }) => {
       >
         <X className="w-3.5 h-3.5" />
       </button>
-    </motion.div>
+    </div>
   );
 };
 

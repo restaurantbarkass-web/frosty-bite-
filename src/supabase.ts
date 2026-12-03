@@ -1,8 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
 import { safeTrim } from './utils/string';
 
-const rawUrl = import.meta.env.VITE_SUPABASE_URL || '';
-const rawAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+const metaEnv: Record<string, any> = (typeof import.meta !== 'undefined' && (import.meta as any).env) ? (import.meta as any).env : {};
+const rawUrl = metaEnv.VITE_SUPABASE_URL || '';
+const rawAnonKey = metaEnv.VITE_SUPABASE_ANON_KEY || '';
 
 const isValidUrl = (url: unknown): url is string => {
   if (!url || typeof url !== 'string') return false;

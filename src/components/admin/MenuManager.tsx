@@ -15,6 +15,10 @@ import { LuxuryCrownIcon } from '../ui/LuxuryCrownIcon';
 
 const notifyCatalogSync = () => {
   CacheManager.invalidate(CacheKeys.PRODUCTS, CacheNamespace.STORE).catch(() => {});
+  try {
+    localStorage.removeItem('menu_cache');
+    localStorage.removeItem('products_cache');
+  } catch {}
   window.dispatchEvent(new CustomEvent('frostybite-products-updated'));
   try {
     if (typeof BroadcastChannel !== 'undefined') {

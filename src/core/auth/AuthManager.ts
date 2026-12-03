@@ -1,6 +1,4 @@
 import { supabase } from '../../supabase';
-import { auth as fbAuth } from '../../firebase';
-import { signOut as fbSignOut } from 'firebase/auth';
 import { CacheManager } from '../cache/CacheManager';
 import { CacheNamespace, CacheKeys } from '../cache/CacheKeys';
 import { CacheOrchestrator } from '../orchestrator/CacheOrchestrator';
@@ -77,6 +75,10 @@ class MasterAuthManager {
     console.log('[AuthManager] Executing secure logout & clearing private caches...');
 
     try {
+      const [{ auth: fbAuth }, { signOut: fbSignOut }] = await Promise.all([
+        import('../../firebase'),
+        import('firebase/auth')
+      ]);
       if (fbAuth) {
         await fbSignOut(fbAuth);
       }

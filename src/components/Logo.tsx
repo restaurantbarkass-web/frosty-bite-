@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion } from 'motion/react';
 import { ChefHat } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { UNIVERSAL_LOGO_URL } from '../constants/logo';
@@ -27,10 +26,9 @@ export const Logo: React.FC<LogoProps> = ({ className, size = 'md', white = fals
 
   return (
     <div className={cn("flex items-center gap-2 group cursor-pointer", className)}>
-      <motion.div 
-        whileHover={{ rotate: [-5, 5, -5, 0], scale: 1.1 }}
+      <div 
         className={cn(
-          "relative flex items-center justify-center rounded-xl overflow-hidden bg-gradient-to-br from-primary to-orange-600 text-white",
+          "relative flex items-center justify-center rounded-xl overflow-hidden bg-gradient-to-br from-primary to-orange-600 text-white transition-transform duration-300 md:group-hover:scale-110 md:group-hover:rotate-3 transform-gpu",
           size === 'sm' ? "w-8 h-8" : size === 'md' ? "w-10 h-10" : "w-16 h-16",
           "shadow-lg shadow-primary/20"
         )}
@@ -48,12 +46,11 @@ export const Logo: React.FC<LogoProps> = ({ className, size = 'md', white = fals
         )}
         
         {/* Shimmer Effect */}
-        <motion.div 
-          animate={{ x: ['100%', '-100%'] }}
-          transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-          className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-12"
+        <div 
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent skew-x-12 animate-premium-sheen"
         />
-      </motion.div>
+      </div>
 
       <div className="flex flex-col -space-y-1">
         <span className={cn(

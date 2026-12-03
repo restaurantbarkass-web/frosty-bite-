@@ -8,9 +8,10 @@ import { motion, AnimatePresence } from 'motion/react';
 import { cn, smoothScroll } from '../lib/utils';
 import { useAppConfig } from '../hooks/useAppConfig';
 import { Logo } from './Logo';
-import { LottieOfferButton } from './LottieOfferButton';
 import { preloadRoute } from '../utils/preload';
 import { GuestSessionManager } from '../core/guest/GuestSessionManager';
+
+const LottieOfferButton = React.lazy(() => import('./LottieOfferButton').then(m => ({ default: m.LottieOfferButton })));
 
 export const Navbar: React.FC<{ onCartClick: () => void, onSearchClick: () => void }> = React.memo(({ onCartClick, onSearchClick }) => {
   const { totalItems } = useCartState();
@@ -81,10 +82,12 @@ export const Navbar: React.FC<{ onCartClick: () => void, onSearchClick: () => vo
         path: '/offers', 
         component: (isActive: boolean) => (
           <div className="relative group">
-            <LottieOfferButton 
-              active={isActive} 
-              className="scale-[0.5] sm:scale-[0.6] origin-center -my-6" 
-            />
+            <React.Suspense fallback={<span className="text-sm font-medium px-2 py-1 text-stone-700">Offers</span>}>
+              <LottieOfferButton 
+                active={isActive} 
+                className="scale-[0.5] sm:scale-[0.6] origin-center -my-6" 
+              />
+            </React.Suspense>
             {isActive && (
               <motion.div 
                 layoutId="nav-underline-desktop"
@@ -492,3 +495,5 @@ export const Navbar: React.FC<{ onCartClick: () => void, onSearchClick: () => vo
 });
 
 Navbar.displayName = 'Navbar';
+
+export default Navbar;

@@ -4,9 +4,11 @@ import { MENU_ITEMS } from '../constants';
 import { ProductService } from '../services/ProductService';
 import { CacheManager } from '../core/cache/CacheManager';
 import { CacheNamespace, CacheKeys } from '../core/cache/CacheKeys';
-import { supabase, isSupabaseConfigured } from '../supabase';
+import { isSupabaseConfigured } from '../supabase';
 import { normalizeProductRecord } from '../utils/productNormalizer';
 import { RealtimeManager } from '../core/realtime/RealtimeManager';
+
+let hasInitialMenuSyncRun = false;
 
 interface MenuContextType {
   items: FoodItem[];
@@ -59,19 +61,29 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    // 1. Always revalidate fresh products from Supabase on mount (cached items render immediately)
-    refreshMenu(true);
+    let mounted = true;
+    // 1. Revalidate fresh products once on session mount (cached items already rendered at 0ms);
+    // subsequent updates arrive via RealtimeManager + CacheManager subscription
+    if (!hasInitialMenuSyncRun) {
+      hasInitialMenuSyncRun = true;
+      refreshMenu(true);
+    }
 
-    // 2. Ensure store-wide Supabase realtime subscriptions are active
+    // 2. Ensure store-wide Supabase realtime subscriptions are active (single shared channel)
     if (isSupabaseConfigured) {
       RealtimeManager.initializeStoreSubscriptions();
     }
 
-    // 3. Subscribe to CacheManager updates (including realtime surgical updates)
+    // 3. Subscribe to CacheManager updates (including realtime surgical updates from RealtimeManager)
     const unsubscribeCache = CacheManager.subscribe(
       CacheKeys.PRODUCTS,
       CacheNamespace.STORE,
-      (updatedItems) => {
+      (updatedItems, metadata) => {
+        if (!mounted) return;
+        if (metadata?.isStale) {
+          refreshMenu(true);
+          return;
+        }
         if (Array.isArray(updatedItems) && updatedItems.length > 0) {
           setItems(updatedItems.map((i: any) => normalizeProductRecord(i)));
         }
@@ -79,13 +91,15 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
 
     // 4. Listen for explicit product catalog updates (same tab)
-    const handleCatalogInvalidation = async () => {
-      await CacheManager.invalidate(CacheKeys.PRODUCTS, CacheNamespace.STORE);
-      await refreshMenu(true);
+    const handleCatalogInvalidation = () => {
+      CacheManager.deduplicate('menu_ctx_invalidation_refresh', async () => {
+        await CacheManager.invalidate(CacheKeys.PRODUCTS, CacheNamespace.STORE);
+        await refreshMenu(true);
+      }).catch(() => {});
     };
     window.addEventListener('frostybite-products-updated', handleCatalogInvalidation);
 
-    // 5. Cross-tab sync via BroadcastChannel + storage event
+    // 5. Cross-tab sync via BroadcastChannel
     let channel: BroadcastChannel | null = null;
     try {
       if (typeof BroadcastChannel !== 'undefined') {
@@ -98,35 +112,14 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Ignore BroadcastChannel unavailable
     }
 
-    // 6. Direct Supabase Realtime listener for products table changes across devices
-    let productsRealtimeChannel: any = null;
-    if (isSupabaseConfigured) {
-      try {
-        productsRealtimeChannel = supabase
-          .channel('menu_ctx_products_live')
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'products' },
-            () => {
-              handleCatalogInvalidation();
-            }
-          )
-          .subscribe();
-      } catch {
-        // Ignore realtime init failures
-      }
-    }
-
     return () => {
+      mounted = false;
       unsubscribeCache();
       window.removeEventListener('frostybite-products-updated', handleCatalogInvalidation);
       if (channel) {
         try {
           channel.close();
         } catch {}
-      }
-      if (productsRealtimeChannel) {
-        supabase.removeChannel(productsRealtimeChannel);
       }
     };
   }, [refreshMenu]);

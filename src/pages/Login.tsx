@@ -30,11 +30,15 @@ import { useAppConfig } from '../hooks/useAppConfig';
 import { ADMIN_EMAILS } from '../constants';
 import { authService } from '../services/authService';
 import { supabase } from '../supabase';
-import confetti from 'canvas-confetti';
 import { LoadingScreen } from '../components/LoadingScreen';
-import { OnboardingSlider } from '../components/OnboardingSlider';
-import gsap from 'gsap';
+const OnboardingSlider = React.lazy(() => import('../components/OnboardingSlider').then(m => ({ default: m.OnboardingSlider })));
 import { safeTrim, safeTrimLowerCase } from '../utils/string';
+
+const fireConfetti = (opts: { particleCount: number; spread: number; origin: { y: number } }) => {
+  import('canvas-confetti')
+    .then(({ default: confetti }) => confetti(opts))
+    .catch(() => {});
+};
 import { GuestSessionManager } from '../core/guest/GuestSessionManager';
 import { UNIVERSAL_LOGO_URL } from '../constants/logo';
 
@@ -114,7 +118,7 @@ export const Login: React.FC = () => {
       try {
         const fbUser = await authService.getGoogleRedirectResult();
         if (fbUser && isMounted) {
-          confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+          fireConfetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
           toast.success('Welcome back to Frosty Bite!');
           await resolveAndSyncUser(null, fbUser);
           await refreshProfile();
@@ -150,7 +154,7 @@ export const Login: React.FC = () => {
     try {
       const fbUser = await authService.loginWithGoogle();
       if (fbUser) {
-        confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+        fireConfetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
         toast.success('Welcome to Frosty Bite!');
         await resolveAndSyncUser(null, fbUser);
         await refreshProfile();
@@ -186,7 +190,7 @@ export const Login: React.FC = () => {
       try {
         const res = await authService.handleEmailLogin(cleanEmail, password);
         if (res && res.user) {
-          confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+          fireConfetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
           toast.success('Welcome back to Frosty Bite!');
           await resolveAndSyncUser(res.user, null);
           await refreshProfile();
@@ -232,7 +236,7 @@ export const Login: React.FC = () => {
     try {
       const res = await authService.verifyOTP(cleanEmail, fullOtp);
       if (res && res.user) {
-        confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+        fireConfetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
         toast.success('Email verified successfully! Welcome to Frosty Bite.');
         await resolveAndSyncUser(res.user, null);
         await refreshProfile();
@@ -298,7 +302,7 @@ export const Login: React.FC = () => {
       try {
         const res = await authService.verifyMobileOTP(cleanPhone, fullOtp);
         if (res.success && res.user) {
-          confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+          fireConfetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
           toast.success('Mobile verified successfully!');
           await resolveAndSyncUser(null, { uid: res.user.id || res.user.uid, email: res.user.email });
           await refreshProfile();
@@ -364,7 +368,7 @@ export const Login: React.FC = () => {
     });
 
     loginAsGuest({ name: nameClean, phone: phoneClean });
-    confetti({ particleCount: 60, spread: 55, origin: { y: 0.6 } });
+    fireConfetti({ particleCount: 60, spread: 55, origin: { y: 0.6 } });
     toast.success(`Welcome, ${nameClean}! Enjoy browsing our artisan treats.`);
     navigate('/', { replace: true });
   };
@@ -374,10 +378,12 @@ export const Login: React.FC = () => {
       {/* Onboarding Tour Overlay when requested */}
       <AnimatePresence>
         {showTour && (
-          <OnboardingSlider 
-            onComplete={() => setShowTour(false)} 
-            onSkip={() => setShowTour(false)} 
-          />
+          <React.Suspense fallback={null}>
+            <OnboardingSlider 
+              onComplete={() => setShowTour(false)} 
+              onSkip={() => setShowTour(false)} 
+            />
+          </React.Suspense>
         )}
       </AnimatePresence>
 

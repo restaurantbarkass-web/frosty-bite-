@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MoreVertical, ExternalLink, User, Clock, CheckCircle2, Truck, Package, MessageCircle, MessageSquare, X, Trash2, Edit2, Volume2, VolumeX, Printer, Bell, ArrowUpDown, ArrowUp, ArrowDown, ArrowLeft, AlertCircle, ShoppingBag, Gift } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { auth } from '../../firebase';
 import { supabase } from '../../supabase';
 import { supabaseService } from '../../services/supabaseService';
 import { sendWhatsAppMessage, isPickupOrder } from '../../utils/whatsapp';
 import { formatOrderId } from '../../utils/orderUtils';
-import { KOTPrint } from './KOTPrint';
 import { OrderEditPage } from '../../pages/admin/OrderEditPage';
+import { OrderStatusBadge as StatusBadge } from './orders/OrderStatusBadge';
+import { OrderAdminModals } from './orders/OrderAdminModals';
 import toast from 'react-hot-toast';
 import { useNotifications } from '../../context/NotificationContext';
 import { useConfig } from '../../context/ConfigContext';
@@ -20,78 +20,8 @@ import { ImageZoom } from '../ImageZoom';
 import { ConfirmationModal } from '../ui/ConfirmationModal';
 import { SlideConfirmModal } from '../ui/SlideConfirmModal';
 import { SlideToConfirm } from '../ui/SlideToConfirm';
-import { showDeviceNotification, triggerOrderStatusNotification } from '../../utils/messaging';
+import { showDeviceNotification, triggerOrderStatusNotification } from '../../utils/deviceNotifications';
 import { triggerOrderSms } from '../../utils/smsGateway';
-import { AdminCancellationSuccessModal } from './AdminCancellationSuccessModal';
-import { AdminDeliverySuccessModal } from './AdminDeliverySuccessModal';
-import { AdminConfirmationSuccessModal } from './AdminConfirmationSuccessModal';
-import { AdminReadyPickupSuccessModal } from './AdminReadyPickupSuccessModal';
-import { AdminCollectedSuccessModal } from './AdminCollectedSuccessModal';
-
-const StatusBadge = ({ order, isPickupOnlyActive }: { order: Order; isPickupOnlyActive?: boolean }) => {
-  const { status, payment_status, payment_method } = order;
-  const isPickup = isPickupOnlyActive || isPickupOrder(order);
-  
-  if ((payment_method === 'upi' || payment_method === 'online') && order.utr && payment_status !== 'paid') {
-    return (
-      <div className="flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-bold bg-amber-50 text-amber-800 border-amber-200 shadow-xs">
-        <Clock size={14} />
-        {payment_status === 'pending_verification' ? 'Awaiting Verification' : 'Awaiting Payment'}
-      </div>
-    );
-  }
-
-  // Handle Pickup Ready status badge
-  if (isPickup && (status === 'out_for_delivery' || (status as string) === 'ready')) {
-    return (
-      <div className="flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-bold bg-amber-50 text-amber-800 border-amber-200 shadow-xs">
-        <ShoppingBag size={14} />
-        Ready for Pickup
-      </div>
-    );
-  }
-
-  const styles = {
-    'awaiting_payment': 'bg-stone-100 text-stone-600 border-stone-200 shadow-xs',
-    'pending': 'bg-amber-50 text-amber-800 border-amber-200/80 shadow-xs',
-    'confirmed': 'bg-emerald-50 text-emerald-800 border-emerald-200/80 shadow-xs',
-    'assigned': 'bg-sky-50 text-sky-800 border-sky-200/80 shadow-xs',
-    'preparing': 'bg-sky-50 text-sky-800 border-sky-200/80 shadow-xs',
-    'out_for_delivery': 'bg-purple-50 text-purple-800 border-purple-200/80 shadow-xs',
-    'ready': 'bg-amber-50 text-amber-800 border-amber-200/80 shadow-xs',
-    'delivered': 'bg-emerald-50 text-emerald-800 border-emerald-200/80 shadow-xs',
-    'cancelled': 'bg-rose-50 text-rose-800 border-rose-200/80 shadow-xs',
-  };
-
-  const icons = {
-    'awaiting_payment': <Clock size={14} />,
-    'pending': <Clock size={14} />,
-    'confirmed': <CheckCircle2 size={14} />,
-    'preparing': <Package size={14} />,
-    'out_for_delivery': <Truck size={14} />,
-    'ready': <ShoppingBag size={14} />,
-    'delivered': <CheckCircle2 size={14} />,
-    'cancelled': <X size={14} />,
-  };
-
-  const labels = {
-    'awaiting_payment': 'Awaiting Payment',
-    'pending': 'Pending',
-    'confirmed': 'Confirmed (Paid)',
-    'preparing': 'Preparing',
-    'out_for_delivery': 'Out for Delivery',
-    'ready': 'Ready for Pickup',
-    'delivered': 'Delivered',
-    'cancelled': 'Cancelled',
-  };
-
-  return (
-    <div className={`flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-bold ${styles[status as keyof typeof styles] || styles.pending}`}>
-      {icons[status as keyof typeof icons] || icons.pending}
-      {labels[status as keyof typeof labels] || labels.pending}
-    </div>
-  );
-};
 
 interface OrdersTableProps {
   orders: Order[];
@@ -1921,50 +1851,19 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
         )}
       </AnimatePresence>
 
-      {/* KOT / Bill Print Modal */}
-      <AnimatePresence>
-        {printingOrder && (
-          <KOTPrint 
-            order={printingOrder} 
-            onClose={() => setPrintingOrder(null)} 
-          />
-        )}
-      </AnimatePresence>
-
-      {/* Admin WhatsApp Cancellation Success Modal */}
-      <AdminCancellationSuccessModal
-        isOpen={!!cancelledOrderForWhatsApp}
-        onClose={() => setCancelledOrderForWhatsApp(null)}
-        order={cancelledOrderForWhatsApp?.order || null}
-        cancellationReason={cancelledOrderForWhatsApp?.reason}
-      />
-
-      {/* Admin WhatsApp Delivery Success Modal */}
-      <AdminDeliverySuccessModal
-        isOpen={!!deliveredOrderForWhatsApp}
-        onClose={() => setDeliveredOrderForWhatsApp(null)}
-        order={deliveredOrderForWhatsApp}
-      />
-
-      {/* Admin WhatsApp Order Confirmation Success Modal */}
-      <AdminConfirmationSuccessModal
-        isOpen={!!confirmedOrderForWhatsApp}
-        onClose={() => setConfirmedOrderForWhatsApp(null)}
-        order={confirmedOrderForWhatsApp}
-      />
-
-      {/* Admin WhatsApp Ready for Pickup Success Modal */}
-      <AdminReadyPickupSuccessModal
-        isOpen={!!readyPickupOrderForWhatsApp}
-        onClose={() => setReadyPickupOrderForWhatsApp(null)}
-        order={readyPickupOrderForWhatsApp}
-      />
-
-      {/* Admin WhatsApp Order Collected Success Modal (Pickup Orders Only) */}
-      <AdminCollectedSuccessModal
-        isOpen={!!collectedOrderForWhatsApp}
-        onClose={() => setCollectedOrderForWhatsApp(null)}
-        order={collectedOrderForWhatsApp}
+      <OrderAdminModals
+        printingOrder={printingOrder}
+        onClosePrinting={() => setPrintingOrder(null)}
+        cancelledOrderForWhatsApp={cancelledOrderForWhatsApp}
+        onCloseCancelled={() => setCancelledOrderForWhatsApp(null)}
+        deliveredOrderForWhatsApp={deliveredOrderForWhatsApp}
+        onCloseDelivered={() => setDeliveredOrderForWhatsApp(null)}
+        confirmedOrderForWhatsApp={confirmedOrderForWhatsApp}
+        onCloseConfirmed={() => setConfirmedOrderForWhatsApp(null)}
+        readyPickupOrderForWhatsApp={readyPickupOrderForWhatsApp}
+        onCloseReadyPickup={() => setReadyPickupOrderForWhatsApp(null)}
+        collectedOrderForWhatsApp={collectedOrderForWhatsApp}
+        onCloseCollected={() => setCollectedOrderForWhatsApp(null)}
       />
     </div>
   );

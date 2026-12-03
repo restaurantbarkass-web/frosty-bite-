@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles } from 'lucide-react';
 import { usePremiumMode } from '../context/PremiumModeContext';
+import { usePerformanceTier } from '../context/PerformanceTierContext';
 import { UNIVERSAL_LOGO_URL } from '../constants/logo';
 import { LuxuryCrownIcon } from './ui/LuxuryCrownIcon';
 
@@ -33,6 +34,7 @@ const GOLD_PARTICLES: GoldParticle[] = [
 
 export const PremiumTransitionOverlay: React.FC = () => {
   const { isTransitioning, transitionPhase, transitionDirection } = usePremiumMode();
+  const { reduceMotion, disableHeavyEffects } = usePerformanceTier();
 
   const isToPremium = transitionDirection === 'to-premium';
 
@@ -43,8 +45,9 @@ export const PremiumTransitionOverlay: React.FC = () => {
     return 'radial-gradient(circle at 50% 45%, rgba(231,106,84,0.14) 0%, rgba(250,248,245,0.97) 56%, #FAF8F5 100%)';
   }, [isToPremium]);
 
-  const showSweep = transitionPhase === 'reveal' || transitionPhase === 'brand';
+  const showSweep = !reduceMotion && (transitionPhase === 'reveal' || transitionPhase === 'brand');
   const showBrand = transitionPhase === 'brand' || transitionPhase === 'transform';
+  const activeParticles = reduceMotion ? [] : disableHeavyEffects ? GOLD_PARTICLES.slice(0, 6) : GOLD_PARTICLES;
 
   return (
     <AnimatePresence>
@@ -100,9 +103,9 @@ export const PremiumTransitionOverlay: React.FC = () => {
           )}
 
           {/* Metallic Gold Particles */}
-          {isToPremium && (transitionPhase === 'reveal' || transitionPhase === 'brand') && (
+          {isToPremium && activeParticles.length > 0 && (transitionPhase === 'reveal' || transitionPhase === 'brand') && (
             <div className="absolute inset-0 pointer-events-none overflow-hidden">
-              {GOLD_PARTICLES.map((p) => (
+              {activeParticles.map((p) => (
                 <motion.span
                   key={p.id}
                   initial={{ opacity: 0, scale: 0.4, x: 0, y: 0 }}
@@ -198,7 +201,7 @@ export const PremiumTransitionOverlay: React.FC = () => {
                 style={{
                   backgroundImage: 'linear-gradient(110deg, #4A2E2A 0%, #9B7737 35%, #D8B56D 52%, #9B7737 70%, #4A2E2A 100%)',
                   backgroundSize: '200% auto',
-                  animation: 'shimmer 1.1s linear infinite',
+                  animation: reduceMotion || disableHeavyEffects ? 'none' : 'shimmer 1.1s linear infinite',
                 }}
               >
                 PREMIUM COLLECTION

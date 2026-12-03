@@ -16,6 +16,34 @@ import { formatOrderId } from '../utils/orderUtils';
 import { OrderSkeleton } from '../components/OrderSkeleton';
 import { GuestSessionManager } from '../core/guest/GuestSessionManager';
 
+const formatTimeLeft = (ms: number) => {
+  if (ms <= 0) return '00h 00m 00s';
+  const seconds = Math.floor((ms / 1000) % 60);
+  const minutes = Math.floor((ms / (1000 * 60)) % 60);
+  const hours = Math.floor(ms / (1000 * 60 * 60));
+  return `${hours.toString().padStart(2, '0')}h ${minutes.toString().padStart(2, '0')}m ${seconds.toString().padStart(2, '0')}s`;
+};
+
+const CancellationCountdown: React.FC<{ createdAt?: string }> = React.memo(({ createdAt }) => {
+  const limitTime = (createdAt ? new Date(createdAt).getTime() : 0) + 24 * 60 * 60 * 1000;
+  const [timeLeft, setTimeLeft] = useState(() => limitTime - Date.now());
+
+  useEffect(() => {
+    const update = () => setTimeLeft(limitTime - Date.now());
+    update();
+    if (limitTime <= Date.now()) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      update();
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [limitTime]);
+
+  if (timeLeft <= 0) return <span>00h 00m 00s remaining</span>;
+  return <span>{formatTimeLeft(timeLeft)} remaining</span>;
+});
+CancellationCountdown.displayName = 'CancellationCountdown';
+
 const Orders: React.FC = () => {
   const { user } = useAuth();
   const { addToCart, reorderItems } = useCart();
@@ -26,28 +54,6 @@ const Orders: React.FC = () => {
   // Order cancellation state
   const [selectedCancelOrder, setSelectedCancelOrder] = useState<Order | null>(null);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
-  const [tick, setTick] = useState(0);
-
-  // Interval updating every second for live countdown precision
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTick(t => t + 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const formatTimeLeft = (ms: number) => {
-    if (ms <= 0) return "00h 00m 00s";
-    const seconds = Math.floor((ms / 1000) % 60);
-    const minutes = Math.floor((ms / (1000 * 60)) % 60);
-    const hours = Math.floor(ms / (1000 * 60 * 60));
-
-    const hrsStr = hours.toString().padStart(2, '0');
-    const minsStr = minutes.toString().padStart(2, '0');
-    const secsStr = seconds.toString().padStart(2, '0');
-
-    return `${hrsStr}h ${minsStr}m ${secsStr}s`;
-  };
 
   const handleCancelSuccess = (updatedOrder: Order) => {
     setOrders(prev => prev.map(o => o.id === updatedOrder.id ? { ...o, ...updatedOrder } : o));
@@ -141,6 +147,8 @@ const Orders: React.FC = () => {
     }
 
     const cacheKey = `orders_cache_${user.uid}`;
+    let active = true;
+    const controller = new AbortController();
     
     const fetchOrders = async () => {
       try {
@@ -148,42 +156,46 @@ const Orders: React.FC = () => {
           .from('orders')
           .select('*')
           .eq('user_id', user.uid)
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .abortSignal(controller.signal);
+
+        if (!active) return;
 
         if (error) {
           if (error.code === '22P02') {
             console.warn('Supabase is expecting a UUID but received a Firebase UID. Please update your database schema.');
-            setLoading(false);
+            if (active) setLoading(false);
             return;
           }
           throw error;
         }
         
-        if (data) {
+        if (data && active) {
           setOrders(data as Order[]);
           localStorage.setItem(cacheKey, JSON.stringify({ data, timestamp: Date.now() }));
         }
-      } catch (error) {
+      } catch (error: any) {
+        if (!active || error?.name === 'AbortError') return;
         console.error('Error fetching orders from Supabase:', error);
         
         // Fallback to cache
         const cached = localStorage.getItem(cacheKey);
-        if (cached) {
+        if (cached && active) {
           const parsed = JSON.parse(cached);
           setOrders(parsed.data || parsed);
         }
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchOrders();
 
-    // Polling fallback to guarantee status updates if realtime drops
+    // Gentle 45s polling fallback (Realtime channel handles immediate updates)
     const pollInterval = setInterval(() => {
-      if (document.hidden) return;
+      if (!active || document.hidden) return;
       fetchOrders();
-    }, 8000);
+    }, 45000);
 
     // Set up real-time subscription for order status updates
     const channel = supabase
@@ -194,11 +206,15 @@ const Orders: React.FC = () => {
         table: 'orders',
         filter: `user_id=eq.${user.uid}`
       }, (payload) => {
-        setOrders(prev => prev.map(o => o.id === payload.new.id ? { ...o, ...payload.new } : o));
+        if (active) {
+          setOrders(prev => prev.map(o => o.id === payload.new.id ? { ...o, ...payload.new } : o));
+        }
       })
       .subscribe();
 
     return () => {
+      active = false;
+      controller.abort();
       clearInterval(pollInterval);
       supabase.removeChannel(channel);
     };
@@ -444,7 +460,7 @@ const Orders: React.FC = () => {
                                       <div className="flex-1">
                                         <p className="text-[8px] text-stone-400 font-black uppercase tracking-widest leading-none">Cancellation Period</p>
                                         <p className="text-[11px] font-mono font-black text-amber-600 mt-1">
-                                          {formatTimeLeft(timeLeftSecs)} remaining
+                                          <CancellationCountdown createdAt={order.created_at} />
                                         </p>
                                       </div>
                                     </div>

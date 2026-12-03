@@ -1,6 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signOut } from 'firebase/auth';
-import { getMessaging, isSupported } from 'firebase/messaging';
 import { supabase } from './supabase';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -9,32 +8,32 @@ const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
-// Safe initialization of messaging since FCM might not be supported in all testing environments or iframes
+// Lazy-load firebase/messaging ONLY when push notifications are needed
 let messagingInstance: any = null;
-isSupported().then((supported) => {
-  if (supported) {
-    try {
-      messagingInstance = getMessaging(app);
-    } catch (err) {
-      console.warn('[Firebase] Failed to initialize Messaging:', err);
-    }
-  } else {
-    console.warn('[Firebase] Messaging is not supported in this browser environment.');
-  }
-}).catch((err) => {
-  console.warn('[Firebase] Error checking Messaging support:', err);
-});
+let messagingPromise: Promise<any> | null = null;
 
 export const getMessagingInstance = async () => {
-  const supported = await isSupported();
-  if (supported && !messagingInstance) {
+  if (messagingInstance) return messagingInstance;
+  if (messagingPromise) return messagingPromise;
+
+  messagingPromise = (async () => {
     try {
-      messagingInstance = getMessaging(app);
+      const { getMessaging, isSupported } = await import('firebase/messaging');
+      const supported = await isSupported();
+      if (supported) {
+        messagingInstance = getMessaging(app);
+      } else {
+        console.warn('[Firebase] Messaging is not supported in this browser environment.');
+      }
     } catch (err) {
       console.warn('[Firebase] Failed to initialize Messaging dynamically:', err);
+    } finally {
+      messagingPromise = null;
     }
-  }
-  return messagingInstance;
+    return messagingInstance;
+  })();
+
+  return messagingPromise;
 };
 
 export const logout = async () => {

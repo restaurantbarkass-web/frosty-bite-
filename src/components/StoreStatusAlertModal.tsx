@@ -55,6 +55,13 @@ export const StoreStatusAlertModal: React.FC = () => {
 
   // Subscribe to real-time events over Supabase channel (<100ms)
   useEffect(() => {
+    const pending = liveAlertService.getLatestAlert?.();
+    if (pending && (pending.type === 'STORE_CLOSED' || pending.type === 'CUSTOM_ANNOUNCEMENT')) {
+      setActiveAlert(pending);
+      setIsOpen(true);
+      setIsExited(false);
+    }
+
     const unsubscribe = liveAlertService.subscribe((event) => {
       // RULE: When store opens, popup will NOT show!
       if (event.type === 'STORE_OPEN') {
@@ -347,3 +354,5 @@ export const StoreStatusAlertModal: React.FC = () => {
     </AnimatePresence>
   );
 };
+
+export default StoreStatusAlertModal;
