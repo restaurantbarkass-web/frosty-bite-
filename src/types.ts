@@ -11,6 +11,7 @@ export interface FoodItem {
   is_recommended?: boolean;
   is_bestseller?: boolean;
   is_ai_boosted?: boolean; // Boosted by admin for AI recommendations
+  is_premium?: boolean; // Classified by admin for Premium Luxury Collection
   available?: boolean;
   tags?: string[];
   barcode?: string;

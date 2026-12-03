@@ -37,6 +37,7 @@ export interface AiRecommendationResponse {
 export function getLocalClientRecommendation(query: string, items: FoodItem[]): AiRecommendationResponse | null {
   const norm = safeTrimLowerCase(query);
   if (!norm) return null;
+  if (Array.isArray(items) && items.length === 0) return null;
   const activeItems = (items && items.length > 0) ? items : MENU_ITEMS;
   if (!activeItems || activeItems.length === 0) return null;
 
@@ -83,6 +84,7 @@ export const searchService = {
   // Better AI suggestions with intent prediction
   async getAiSuggestions(searchTerm: string, items: FoodItem[]): Promise<string[]> {
     if (!searchTerm || searchTerm.length < 2) return [];
+    if (Array.isArray(items) && items.length === 0) return [];
     
     try {
       const menuReference = items.map(i => ({ name: i.name, category: i.category, tags: i.tags })).slice(0, 60);
@@ -108,6 +110,7 @@ export const searchService = {
   async getSmartRecommendation(query: string, items: FoodItem[]): Promise<AiRecommendationResponse | null> {
     const trimmed = safeTrim(query);
     if (!trimmed || trimmed.length < 2) return null;
+    if (Array.isArray(items) && items.length === 0) return null;
     const activeItems = (items && items.length > 0) ? items : MENU_ITEMS;
 
     try {

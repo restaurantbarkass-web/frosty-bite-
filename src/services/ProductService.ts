@@ -5,8 +5,8 @@ export class ProductService {
   /**
    * Get all products with Stale-While-Revalidate pattern via ProductsRepository
    */
-  static async getProducts(onUpdate?: (items: FoodItem[]) => void): Promise<FoodItem[]> {
-    return ProductsRepository.getProducts(onUpdate);
+  static async getProducts(onUpdate?: (items: FoodItem[]) => void, forceFresh = false): Promise<FoodItem[]> {
+    return ProductsRepository.getProducts(onUpdate, forceFresh);
   }
 
   /**

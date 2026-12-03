@@ -111,7 +111,7 @@ export const Navbar: React.FC<{ onCartClick: () => void, onSearchClick: () => vo
 
   return (
     <nav className={cn(
-      "fixed top-0 left-0 w-full z-50 transition-transform duration-300 bg-[#FAF8F5]",
+      "fixed top-0 left-0 w-full z-50 transition-all duration-300 bg-[#FAF8F5]",
       showHeader ? "translate-y-0" : "-translate-y-full"
     )}>
       {/* Status Banner */}
@@ -173,7 +173,7 @@ export const Navbar: React.FC<{ onCartClick: () => void, onSearchClick: () => vo
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               onClick={onSearchClick}
-              className="w-full flex items-center justify-between bg-stone-200/50 rounded-2xl py-2.5 px-4 group hover:bg-stone-200/70 transition-all text-stone-600 shadow-none"
+              className="w-full flex items-center justify-between bg-stone-200/50 hover:bg-stone-200/70 rounded-2xl py-2.5 px-4 text-stone-600 group transition-all shadow-none"
             >
               <div className="flex items-center gap-3">
                 <Search size={18} className="group-hover:text-primary transition-colors group-hover:scale-110 duration-200" />

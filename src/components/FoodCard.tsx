@@ -15,6 +15,9 @@ import { toggleWishlist, checkIfWishlisted } from '../services/wishlistService';
 
 import { ImageZoom } from './ImageZoom';
 import { preloadRoute } from '../utils/preload';
+import { isProductPremium } from '../utils/productModeFilter';
+import { LuxuryCrownIcon } from './ui/LuxuryCrownIcon';
+import { usePremiumMode } from '../context/PremiumModeContext';
 
 interface FoodCardProps {
   item: FoodItem;
@@ -39,6 +42,7 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
   const [isFlying, setIsFlying] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const { isOrderingOpen, isPickupOnly } = useAppConfig();
+  const { isPremiumMode } = usePremiumMode();
   const [isLiked, setIsLiked] = useState(false);
   const [isWishlisting, setIsWishlisting] = useState(false);
 
@@ -185,51 +189,77 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
   };
 
   const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+  const itemIsPremium = isProductPremium(item);
+  const isEverydayPremiumHighlight = !isPremiumMode && itemIsPremium;
 
   return (
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={isFlying ? {
-          scale: [1, 0.96, 1.03, 1],
-          rotate: [0, -1.2, 1.2, 0],
-        } : { opacity: 1, y: 0, scale: 1 }}
-        whileHover={!isTouchDevice ? { 
-          y: -6, 
-          scale: 1.02,
-        } : undefined}
-        transition={isFlying ? {
-          duration: 0.5,
-          ease: "easeInOut"
-        } : { 
-          type: "spring", 
-          stiffness: 300, 
-          damping: 24 
-        }}
-        className={cn(
-          "group relative bg-white overflow-hidden border border-stone-200/90 hover:border-orange-300/80 transition-all duration-300 shadow-xs hover:shadow-md cursor-pointer card-contain",
-          variant === 'compact' ? "rounded-2xl" : "rounded-3xl"
-        )}
-        onMouseEnter={() => {
-          preloadRoute(`/product/${item.id}`);
-        }}
-        onTouchStart={() => {
-          preloadRoute(`/product/${item.id}`);
-        }}
-        onClick={() => {
-          navigate(`/product/${item.id}`);
-          onClick?.();
-        }}
-      >
-        {/* Flying Animation Element skipped */}
-        
-        <div className="relative aspect-[4/3] overflow-hidden bg-stone-100">
-          <ImageZoom
-            src={item.image}
-            alt={item.name}
-            className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-            triggerClassName="w-full h-full"
+      <div className="relative group">
+        {isEverydayPremiumHighlight && (
+          <div
+            aria-hidden="true"
+            className={cn(
+              'pointer-events-none absolute -inset-[3px] bg-gradient-to-br from-[#9B7737]/55 via-[#F4D99A]/90 to-[#D8B56D]/60 blur-[8px] animate-premium-glow group-hover:opacity-100 transition-opacity duration-500',
+              variant === 'compact' ? 'rounded-2xl' : 'rounded-3xl'
+            )}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-stone-900/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
+        )}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={isFlying ? {
+            scale: [1, 0.96, 1.03, 1],
+            rotate: [0, -1.2, 1.2, 0],
+          } : { opacity: 1, y: 0, scale: 1 }}
+          whileHover={!isTouchDevice ? { 
+            y: -6, 
+            scale: 1.02,
+          } : undefined}
+          transition={isFlying ? {
+            duration: 0.5,
+            ease: "easeInOut"
+          } : { 
+            type: "spring", 
+            stiffness: 300, 
+            damping: 24 
+          }}
+          className={cn(
+            "relative overflow-hidden transition-all duration-300 cursor-pointer card-contain",
+            isEverydayPremiumHighlight
+              ? "bg-gradient-to-b from-[#FFFDF7] via-white to-[#FFF9EB]/55 border-2 border-[#D8B56D] ring-2 ring-[#F4D99A]/65 shadow-[0_8px_28px_rgba(216,181,109,0.34),0_0_20px_rgba(244,217,154,0.32)] hover:shadow-[0_14px_40px_rgba(216,181,109,0.5),0_0_26px_rgba(244,217,154,0.48)]"
+              : itemIsPremium
+                ? "bg-white border-2 border-[#D8B56D]/80 hover:border-[#D8B56D] shadow-[0_8px_28px_rgba(216,181,109,0.28)] hover:shadow-[0_14px_38px_rgba(216,181,109,0.45)]"
+                : "bg-white border border-stone-200/90 hover:border-orange-300/80 shadow-xs hover:shadow-md",
+            variant === 'compact' ? "rounded-2xl" : "rounded-3xl"
+          )}
+          onMouseEnter={() => {
+            preloadRoute(`/product/${item.id}`);
+          }}
+          onTouchStart={() => {
+            preloadRoute(`/product/${item.id}`);
+          }}
+          onClick={() => {
+            navigate(`/product/${item.id}`);
+            onClick?.();
+          }}
+        >
+          {isEverydayPremiumHighlight && (
+            <div className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-transparent via-[#F4D99A] to-transparent z-20 pointer-events-none" />
+          )}
+          {/* Flying Animation Element skipped */}
+          
+          <div className="relative aspect-[4/3] overflow-hidden bg-stone-100">
+            <ImageZoom
+              src={item.image}
+              alt={item.name}
+              className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+              triggerClassName="w-full h-full"
+            />
+            {isEverydayPremiumHighlight && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-[#FFF3D1]/35 to-transparent animate-premium-sheen z-[5]"
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-stone-900/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
           
           <div className="absolute top-3.5 right-3.5 flex flex-col gap-1.5 z-10">
             <div className="bg-white/95 backdrop-blur-sm border border-stone-200/90 px-2.5 py-1 rounded-xl flex items-center space-x-1 shadow-xs">
@@ -272,9 +302,22 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
           </div>
 
           <div className="absolute top-3.5 left-3.5 flex flex-col gap-1.5 z-10">
-            <span className="bg-orange-500 text-white text-[9px] font-extrabold px-3 py-1 rounded-lg uppercase tracking-wider shadow-xs">
-              Freshly Baked
-            </span>
+            {itemIsPremium ? (
+              <span className="relative overflow-hidden bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] text-[#1c1917] text-[9px] font-black px-3 py-1 rounded-lg uppercase tracking-[0.14em] shadow-[0_0_14px_rgba(216,181,109,0.75)] flex items-center gap-1 border border-[#FFF3D1]/70">
+                {isEverydayPremiumHighlight && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent animate-premium-sheen"
+                  />
+                )}
+                <LuxuryCrownIcon size={12} />
+                <span className="relative z-10">PREMIUM</span>
+              </span>
+            ) : (
+              <span className="bg-orange-500 text-white text-[9px] font-extrabold px-3 py-1 rounded-lg uppercase tracking-wider shadow-xs">
+                Freshly Baked
+              </span>
+            )}
             {isPickupOnly && (
               <span className="bg-amber-400 text-amber-950 text-[9px] font-extrabold px-2.5 py-1 rounded-lg uppercase tracking-wider shadow-xs flex items-center gap-1">
                 🛍 Pickup Available
@@ -491,5 +534,6 @@ export const FoodCard: React.FC<FoodCardProps> = memo(({
         </div>
       </div>
     </motion.div>
+    </div>
   );
 });

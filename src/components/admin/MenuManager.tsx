@@ -8,6 +8,24 @@ import { uploadImage } from '../../utils/upload';
 import toast from 'react-hot-toast';
 import { supabase } from '../../supabase';
 import { safeTrim, safeTrimLowerCase } from '../../utils/string';
+import { normalizeProductRecord } from '../../utils/productNormalizer';
+import { CacheManager } from '../../core/cache/CacheManager';
+import { CacheKeys, CacheNamespace } from '../../core/cache/CacheKeys';
+import { LuxuryCrownIcon } from '../ui/LuxuryCrownIcon';
+
+const notifyCatalogSync = () => {
+  CacheManager.invalidate(CacheKeys.PRODUCTS, CacheNamespace.STORE).catch(() => {});
+  window.dispatchEvent(new CustomEvent('frostybite-products-updated'));
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel('frostybite_catalog_sync');
+      ch.postMessage({ type: 'products-updated', ts: Date.now() });
+      ch.close();
+    }
+  } catch {
+    // Ignore BroadcastChannel unavailable
+  }
+};
 
 interface MenuItem {
   id: string;
@@ -20,6 +38,7 @@ interface MenuItem {
   description: string;
   ai_description?: string;
   is_ai_boosted?: boolean;
+  is_premium?: boolean;
   estimated_delivery_time?: number;
   estimated_delivery_time_unit?: 'mins' | 'days';
   estimated_delivery_time_string?: string;
@@ -28,7 +47,7 @@ interface MenuItem {
 }
 
 import { ImageZoom } from '../ImageZoom';
-import { Sparkles, Clock, Calendar } from 'lucide-react';
+import { Sparkles, Clock, Calendar, Crown } from 'lucide-react';
 
 import { ConfirmationModal } from '../ui/ConfirmationModal';
 
@@ -40,6 +59,7 @@ export const MenuManager: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [collectionFilter, setCollectionFilter] = useState<'all' | 'everyday' | 'luxury'>('all');
   const [categoriesList, setCategoriesList] = useState<string[]>(CATEGORIES);
 
   useEffect(() => {
@@ -61,6 +81,7 @@ export const MenuManager: React.FC = () => {
     description: '',
     ai_description: '',
     is_ai_boosted: false,
+    is_premium: false,
     estimated_delivery_time: '30',
     estimated_delivery_time_unit: 'mins' as 'mins' | 'days',
     estimated_delivery_time_string: '',
@@ -100,56 +121,7 @@ export const MenuManager: React.FC = () => {
       if (error) throw error;
       
       if (data) {
-        const mappedItems = data.map((item: any) => {
-          let ai_desc = item.ai_description || '';
-          let est_time = item.estimated_delivery_time !== undefined && item.estimated_delivery_time !== null ? Number(item.estimated_delivery_time) : undefined;
-          let est_unit = item.estimated_delivery_time_unit || '';
-          let est_string = '';
-          let avail_date = item.available_date || '';
-          let avail_day = item.available_day || '';
-          
-          if (ai_desc.startsWith('{') && ai_desc.endsWith('}')) {
-            try {
-              const parsed = JSON.parse(ai_desc);
-              ai_desc = parsed.ai_description || '';
-              if (parsed.estimated_delivery_time !== undefined && parsed.estimated_delivery_time !== null) {
-                est_time = Number(parsed.estimated_delivery_time);
-              }
-              if (parsed.estimated_delivery_time_unit) {
-                est_unit = parsed.estimated_delivery_time_unit;
-              }
-              if (parsed.estimated_delivery_time_string) {
-                est_string = parsed.estimated_delivery_time_string;
-              }
-              if (parsed.available_date) {
-                avail_date = parsed.available_date;
-              }
-              if (parsed.available_day) {
-                avail_day = parsed.available_day;
-              }
-            } catch (e) {
-              // Ignore failure
-            }
-          }
-          
-          return {
-            id: item.id,
-            name: item.name,
-            price: item.price,
-            image: item.image,
-            category: item.category || 'General',
-            available: item.available !== undefined ? item.available : true,
-            stock_quantity: item.stock_quantity || 0,
-            description: item.description || '',
-            ai_description: ai_desc,
-            is_ai_boosted: item.is_ai_boosted || false,
-            estimated_delivery_time: est_time || 30,
-            estimated_delivery_time_unit: (est_unit || 'mins') as 'mins' | 'days',
-            estimated_delivery_time_string: est_string,
-            available_date: avail_date,
-            available_day: avail_day
-          };
-        });
+        const mappedItems = data.map((item: any) => normalizeProductRecord(item) as MenuItem);
         setMenuItems(mappedItems);
       }
       setLoading(false);
@@ -214,6 +186,7 @@ export const MenuManager: React.FC = () => {
 
       const serializedAiDescription = JSON.stringify({
         ai_description: formData.ai_description,
+        is_premium: Boolean(formData.is_premium),
         estimated_delivery_time: estTimeVal,
         estimated_delivery_time_unit: formData.estimated_delivery_time_unit,
         estimated_delivery_time_string: formData.estimated_delivery_time_unit === 'days' ? formData.estimated_delivery_time_string : '',
@@ -229,6 +202,7 @@ export const MenuManager: React.FC = () => {
         description: formData.description,
         ai_description: serializedAiDescription,
         is_ai_boosted: formData.is_ai_boosted,
+        is_premium: Boolean(formData.is_premium),
         stock_quantity: stockQty,
         available: stockQty === 0 ? false : formData.available,
         estimated_delivery_time: estTimeVal,
@@ -247,6 +221,7 @@ export const MenuManager: React.FC = () => {
         if (result.error && (
             result.error.code === 'PGRST204' || 
             result.error.code === '42703' ||
+            result.error.message?.includes('is_premium') ||
             result.error.message?.includes('estimated_delivery_time') ||
             result.error.message?.includes('estimated_delivery_time_unit') ||
             result.error.message?.includes('available_date') ||
@@ -256,6 +231,7 @@ export const MenuManager: React.FC = () => {
         )) {
           console.warn('DB scheme does not have columns, retrying using JSON serialization in ai_description...');
           const fallbackBody = { ...body };
+          delete (fallbackBody as any).is_premium;
           delete (fallbackBody as any).estimated_delivery_time;
           delete (fallbackBody as any).estimated_delivery_time_unit;
           delete (fallbackBody as any).available_date;
@@ -273,6 +249,7 @@ export const MenuManager: React.FC = () => {
         if (result.error && (
             result.error.code === 'PGRST204' || 
             result.error.code === '42703' ||
+            result.error.message?.includes('is_premium') ||
             result.error.message?.includes('estimated_delivery_time') ||
             result.error.message?.includes('estimated_delivery_time_unit') ||
             result.error.message?.includes('available_date') ||
@@ -282,6 +259,7 @@ export const MenuManager: React.FC = () => {
         )) {
           console.warn('DB scheme does not have columns, retrying using JSON serialization in ai_description...');
           const fallbackBody = { ...body };
+          delete (fallbackBody as any).is_premium;
           delete (fallbackBody as any).estimated_delivery_time;
           delete (fallbackBody as any).estimated_delivery_time_unit;
           delete (fallbackBody as any).available_date;
@@ -301,6 +279,7 @@ export const MenuManager: React.FC = () => {
       }
 
       toast.success(editingItem ? "Product updated" : "Product added", { id: loadingToast });
+      notifyCatalogSync();
       
       setIsAdding(false);
       setEditingItem(null);
@@ -314,6 +293,7 @@ export const MenuManager: React.FC = () => {
         description: '',
         ai_description: '',
         is_ai_boosted: false,
+        is_premium: false,
         estimated_delivery_time: '30',
         estimated_delivery_time_unit: 'mins' as 'mins' | 'days',
         estimated_delivery_time_string: '',
@@ -339,11 +319,66 @@ export const MenuManager: React.FC = () => {
       if (error) throw error;
 
       toast.success('Product deleted', { id: loadingToast });
+      notifyCatalogSync();
       fetchMenu();
       setDeletingId(null);
     } catch (error) {
       console.error('Error deleting menu item:', error);
       toast.error('Failed to delete product', { id: loadingToast });
+    }
+  };
+
+  const togglePremium = async (item: MenuItem) => {
+    const nextPremium = !Boolean(item.is_premium);
+    const serializedAiDescription = JSON.stringify({
+      ai_description: item.ai_description || '',
+      is_premium: nextPremium,
+      estimated_delivery_time: item.estimated_delivery_time || 30,
+      estimated_delivery_time_unit: item.estimated_delivery_time_unit || 'mins',
+      estimated_delivery_time_string:
+        item.estimated_delivery_time_unit === 'days' ? (item.estimated_delivery_time_string || '') : '',
+      available_date: item.available_date || '',
+      available_day: item.available_day || '',
+    });
+
+    try {
+      let { error } = await supabase
+        .from('products')
+        .update({
+          is_premium: nextPremium,
+          ai_description: serializedAiDescription,
+        })
+        .eq('id', item.id);
+
+      if (
+        error &&
+        (error.code === 'PGRST204' ||
+          error.code === '42703' ||
+          error.message?.includes('is_premium') ||
+          error.message?.includes('column') ||
+          error.message?.includes('does not exist'))
+      ) {
+        const retry = await supabase
+          .from('products')
+          .update({ ai_description: serializedAiDescription })
+          .eq('id', item.id);
+        error = retry.error;
+      }
+
+      if (error) throw error;
+
+      setMenuItems((prev) =>
+        prev.map((i) => (i.id === item.id ? { ...i, is_premium: nextPremium } : i))
+      );
+      notifyCatalogSync();
+      toast.success(
+        nextPremium
+          ? `${item.name} added to Luxury Collection`
+          : `${item.name} moved to Everyday Collection`
+      );
+    } catch (error) {
+      console.error('Error toggling luxury status:', error);
+      toast.error('Failed to update Luxury Collection status');
     }
   };
 
@@ -365,6 +400,7 @@ export const MenuManager: React.FC = () => {
 
       // Proactively update local state
       setMenuItems(prev => prev.map(i => i.id === item.id ? { ...i, available: newStatus } : i));
+      notifyCatalogSync();
       toast.success(`Product ${newStatus ? 'available' : 'sold out'}`);
     } catch (error) {
       console.error('Error toggling availability:', error);
@@ -395,6 +431,7 @@ export const MenuManager: React.FC = () => {
         stock_quantity: newStock,
         available: newStock === 0 ? false : i.available
       } : i));
+      notifyCatalogSync();
       
       if (newStock === 0) {
         toast.error(`${item.name} is now Sold Out!`);
@@ -405,10 +442,18 @@ export const MenuManager: React.FC = () => {
     }
   }
 
-  const filteredMenu = menuItems.filter(item => 
-    safeTrimLowerCase(item.name).includes(safeTrimLowerCase(search)) || 
-    safeTrimLowerCase(item.category).includes(safeTrimLowerCase(search))
-  );
+  const luxuryCount = menuItems.filter((i) => Boolean(i.is_premium)).length;
+  const everydayCount = menuItems.length - luxuryCount;
+
+  const filteredMenu = menuItems.filter((item) => {
+    const matchesSearch =
+      safeTrimLowerCase(item.name).includes(safeTrimLowerCase(search)) ||
+      safeTrimLowerCase(item.category).includes(safeTrimLowerCase(search));
+    if (!matchesSearch) return false;
+    if (collectionFilter === 'luxury') return Boolean(item.is_premium);
+    if (collectionFilter === 'everyday') return !Boolean(item.is_premium);
+    return true;
+  });
 
   if (loading) {
     return (
@@ -465,6 +510,7 @@ export const MenuManager: React.FC = () => {
                 description: '',
                 ai_description: '',
                 is_ai_boosted: false,
+                is_premium: false,
                 estimated_delivery_time: '30',
                 estimated_delivery_time_unit: 'mins' as 'mins' | 'days',
                 estimated_delivery_time_string: '',
@@ -481,7 +527,7 @@ export const MenuManager: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex flex-col sm:flex-row items-center gap-3">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
         <div className="relative flex-1 w-full group">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-stone-400 group-focus-within:text-[#E76A54] transition-colors" size={17} />
           <input 
@@ -491,6 +537,42 @@ export const MenuManager: React.FC = () => {
             onChange={(e) => setSearch(e.target.value)}
             className="w-full bg-white border border-stone-200 rounded-2xl py-3 pl-11 pr-4 text-stone-900 text-sm focus:outline-none focus:border-[#E76A54] transition-all shadow-xs placeholder:text-stone-400"
           />
+        </div>
+
+        <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-2xl p-1.5 shadow-xs shrink-0">
+          <button
+            type="button"
+            onClick={() => setCollectionFilter('all')}
+            className={cn(
+              "px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer",
+              collectionFilter === 'all' ? "bg-stone-900 text-white" : "text-stone-600 hover:bg-stone-100"
+            )}
+          >
+            All ({menuItems.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setCollectionFilter('everyday')}
+            className={cn(
+              "px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer",
+              collectionFilter === 'everyday' ? "bg-[#4A2E2A] text-white" : "text-stone-600 hover:bg-stone-100"
+            )}
+          >
+            Everyday ({everydayCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setCollectionFilter('luxury')}
+            className={cn(
+              "px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1",
+              collectionFilter === 'luxury'
+                ? "bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] text-[#1c1917] shadow-xs"
+                : "text-stone-700 hover:bg-amber-50"
+            )}
+          >
+            <Crown size={12} />
+            <span>Luxury ({luxuryCount})</span>
+          </button>
         </div>
       </div>
 
@@ -545,6 +627,7 @@ export const MenuManager: React.FC = () => {
                           description: item.description || '',
                           ai_description: item.ai_description || '',
                           is_ai_boosted: !!item.is_ai_boosted,
+                          is_premium: !!item.is_premium,
                           estimated_delivery_time: (item.estimated_delivery_time || 30).toString(),
                           estimated_delivery_time_unit: item.estimated_delivery_time_unit || 'mins',
                           estimated_delivery_time_string: item.estimated_delivery_time_string || '',
@@ -586,6 +669,11 @@ export const MenuManager: React.FC = () => {
                   </div>
 
                   <div className="flex gap-1.5 items-center flex-wrap mb-3">
+                    {item.is_premium && (
+                      <div className="flex items-center gap-1 px-2 py-0.5 bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] rounded-md text-[9px] font-black text-[#0B0B0D] uppercase shadow-2xs">
+                        <Crown size={9} /> Luxury
+                      </div>
+                    )}
                     {item.is_ai_boosted && (
                       <div className="flex items-center gap-1 px-2 py-0.5 bg-[#E76A54]/10 border border-[#E76A54]/20 rounded-md text-[9px] font-bold text-[#E76A54] uppercase">
                         <Sparkles size={9} /> AI Boosted
@@ -630,8 +718,22 @@ export const MenuManager: React.FC = () => {
                 </div>
               </div>
 
-              <div className="px-4 pb-4 sm:px-5 sm:pb-5">
+              <div className="px-4 pb-4 sm:px-5 sm:pb-5 space-y-2">
                 <button 
+                  type="button"
+                  onClick={() => togglePremium(item)}
+                  className={cn(
+                    "w-full py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 border",
+                    item.is_premium
+                      ? "bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] border-[#D8B56D] text-[#1c1917] shadow-[0_4px_14px_rgba(216,181,109,0.3)] hover:brightness-105"
+                      : "bg-amber-50/70 border-amber-200 text-amber-900 hover:bg-amber-100/80"
+                  )}
+                >
+                  <LuxuryCrownIcon size={14} />
+                  <span>{item.is_premium ? 'Luxury Active (Move to Everyday)' : 'Add to Luxury Collection'}</span>
+                </button>
+                <button 
+                  type="button"
                   onClick={() => toggleAvailability(item)}
                   className="w-full py-2.5 rounded-xl bg-[#FAF8F5] border border-stone-200 text-stone-800 text-xs font-bold hover:bg-stone-100 transition-all cursor-pointer"
                 >
@@ -901,6 +1003,50 @@ export const MenuManager: React.FC = () => {
                     </div>
 
                     <div className="space-y-3">
+                      <div
+                        className={cn(
+                          "flex items-center justify-between p-3.5 rounded-2xl border transition-all",
+                          formData.is_premium
+                            ? "bg-[#151515] border-[#D8B56D]/60 text-white shadow-sm"
+                            : "bg-[#FAF8F5] border-stone-200 text-stone-900"
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className={cn(
+                              "w-8 h-8 rounded-xl flex items-center justify-center shrink-0",
+                              formData.is_premium
+                                ? "bg-gradient-to-br from-[#9B7737] to-[#F4D99A] text-[#0B0B0D]"
+                                : "bg-amber-100 text-amber-700"
+                            )}
+                          >
+                            <Crown size={16} />
+                          </div>
+                          <div>
+                            <p className={cn("text-xs font-bold", formData.is_premium ? "text-[#F4D99A]" : "text-stone-900")}>
+                              PREMIUM PRODUCT — Is this a Premium Cake?
+                            </p>
+                            <p className={cn("text-[10px]", formData.is_premium ? "text-[#B9B2A5]" : "text-stone-500")}>
+                              Featured in Luxury Collection &amp; highlighted with a golden glow and Premium badge in Everyday Collection
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          aria-pressed={formData.is_premium}
+                          onClick={() => setFormData({ ...formData, is_premium: !formData.is_premium })}
+                          className={cn(
+                            "w-11 h-6 rounded-full transition-all relative shrink-0 cursor-pointer",
+                            formData.is_premium ? "bg-[#D8B56D]" : "bg-stone-300"
+                          )}
+                        >
+                          <div className={cn(
+                            "absolute top-1 w-4 h-4 rounded-full bg-white transition-all shadow-xs",
+                            formData.is_premium ? "left-6" : "left-1"
+                          )} />
+                        </button>
+                      </div>
+
                       <div className="flex items-center justify-between p-3.5 bg-[#FAF8F5] border border-stone-200 rounded-2xl">
                         <div className="flex items-center gap-2.5">
                           <Sparkles className="text-[#E76A54]" size={18} />

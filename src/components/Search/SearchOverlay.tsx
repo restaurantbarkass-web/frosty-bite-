@@ -48,10 +48,14 @@ import { cn } from '../../lib/utils';
 import { FoodItem } from '../../types';
 import { useSearch } from '../../hooks/useSearch';
 import { FoodCard } from '../FoodCard';
+import { PremiumProductCard } from '../PremiumProductCard';
+import { usePremiumMode } from '../../context/PremiumModeContext';
+import { filterProductsByMode, isProductPremium } from '../../utils/productModeFilter';
 import { Html5QrcodeScanner, Html5Qrcode } from 'html5-qrcode';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
 import { OptimizedImage } from '../ui/OptimizedImage';
+import toast from 'react-hot-toast';
 
 interface SearchOverlayProps {
   isOpen: boolean;
@@ -68,6 +72,9 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
   initialScan,
   initialQuery = '' 
 }) => {
+  const { mode, isPremiumMode, switchMode } = usePremiumMode();
+  const scopedItems = useMemo(() => filterProductsByMode(allItems, mode), [allItems, mode]);
+
   const { 
     query, 
     setQuery, 
@@ -81,18 +88,31 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
     clear,
     smartRec,
     isProcessingRec
-  } = useSearch(allItems);
+  } = useSearch(scopedItems);
 
   const { addToCart, setIsCartOpen } = useCart();
   const navigate = useNavigate();
-  const bestMatch = allItems.find(i => String(i.id) === String(smartRec?.bestMatchId));
+  const bestMatch = scopedItems.find(i => String(i.id) === String(smartRec?.bestMatchId));
 
-  // Compute actual trending items from the menu
+  // Compute actual trending items strictly from the active mode catalog
   const trendingItems = React.useMemo(() => {
-    return allItems
+    return scopedItems
       .filter(item => item.available !== false && (item.is_recommended || item.is_ai_boosted || item.rating >= 4.7))
       .slice(0, 4);
-  }, [allItems]);
+  }, [scopedItems]);
+
+  const scopedTrendingTerms = React.useMemo(() => {
+    if (!isPremiumMode) return trending;
+    const derived = Array.from(
+      new Set(
+        scopedItems.flatMap(item => [
+          item.category,
+          ...(Array.isArray(item.tags) ? item.tags.slice(0, 2) : [])
+        ]).filter(Boolean)
+      )
+    ).slice(0, 6);
+    return derived;
+  }, [isPremiumMode, scopedItems, trending]);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -109,7 +129,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
 
     const keywordsSet = new Set<string>();
 
-    allItems.forEach(item => {
+    allItems && scopedItems.forEach(item => {
       const name = item.name;
       if (name.toLowerCase().includes(norm)) {
         keywordsSet.add(name);
@@ -128,7 +148,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
 
     const keywords = Array.from(keywordsSet).slice(0, 6);
 
-    const matchedItems = allItems.filter(item => {
+    const matchedItems = scopedItems.filter(item => {
       if (item.available === false) return false;
       const name = item.name.toLowerCase();
       const cat = item.category.toLowerCase();
@@ -150,7 +170,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
       mostOrdered,
       directMatches
     };
-  }, [query, allItems]);
+  }, [query, scopedItems]);
 
   // Scroll to top when query or results change
   useEffect(() => {
@@ -307,7 +327,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
     ? results.filter(item => item.category === selectedCategory)
     : results;
 
-  const categories = useMemo(() => Array.from(new Set(allItems.map(i => i.category).filter(Boolean))), [allItems]);
+  const categories = useMemo(() => Array.from(new Set(scopedItems.map(i => i.category).filter(Boolean))), [scopedItems]);
 
   return (
     <AnimatePresence>
@@ -316,7 +336,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[999] flex flex-col bg-[#FAF8F5]/98 backdrop-blur-2xl text-stone-900"
+          className="fixed inset-0 z-[999] bg-[#FAF8F5]/98 backdrop-blur-2xl flex flex-col text-stone-900"
         >
           {/* Header */}
           <div className="flex items-center px-4 md:px-8 py-4 sm:py-6 border-b border-stone-200 bg-white/90 backdrop-blur-md">
@@ -329,8 +349,8 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                 <input
                   ref={inputRef}
                   type="text"
-                  placeholder="Search for cakes, pastries, flavors..."
-                  className="w-full bg-stone-50 border border-stone-200 rounded-2xl pl-12 pr-28 py-3.5 text-stone-900 text-sm md:text-lg focus:ring-2 focus:ring-primary/30 focus:border-primary focus:bg-white transition-all placeholder:text-stone-400 shadow-xs"
+                  placeholder={isPremiumMode ? "Search luxury cakes, gold editions..." : "Search for cakes, pastries, flavors..."}
+                  className="w-full bg-stone-50 border border-stone-200 rounded-2xl pl-12 pr-28 py-3.5 text-stone-900 placeholder:text-stone-400 text-sm md:text-lg focus:ring-2 focus:ring-primary/30 focus:border-primary focus:bg-white transition-all shadow-xs"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && performSearch(query)}
@@ -366,7 +386,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                 </div>
               </div>
 
-              <div className="hidden sm:flex items-center gap-2 px-3 py-2 bg-stone-100 border border-stone-200 rounded-xl text-stone-500 font-mono text-xs">
+              <div className="hidden sm:flex items-center gap-2 px-3 py-2 bg-stone-100 border border-stone-200 rounded-xl font-mono text-xs text-stone-500">
                 <Command size={14} />
                 <span>K / ESC</span>
               </div>
@@ -380,7 +400,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
               
               <button 
                 onClick={onClose}
-                className="hidden sm:flex px-6 py-4 bg-stone-100 hover:bg-stone-200 border border-stone-200 rounded-xl text-stone-700 font-bold uppercase tracking-widest text-[10px] transition-all"
+                className="hidden sm:flex px-6 py-4 bg-stone-100 hover:bg-stone-200 border border-stone-200 rounded-xl font-bold uppercase tracking-widest text-[10px] text-stone-700 transition-all cursor-pointer"
               >
                 Close
               </button>
@@ -484,22 +504,28 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                         <TrendingUp size={16} className="text-primary" />
                         <h3 className="text-[10px] font-black uppercase tracking-widest font-mono text-stone-700">Trending Now</h3>
                       </div>
-                      <div className="flex flex-wrap gap-2">
-                        {trending.map((s, i) => (
-                          <motion.button
-                            key={`trending-term-${s}-${i}`}
-                            whileHover={{ scale: 1.05 }}
-                            whileTap={{ scale: 0.95 }}
-                            onClick={() => {
-                              setQuery(s);
-                              performSearch(s);
-                            }}
-                            className="px-4 py-2 bg-white border border-stone-200 rounded-full text-xs font-bold text-stone-600 hover:text-primary hover:border-primary/40 transition-all shadow-xs"
-                          >
-                            {s}
-                          </motion.button>
-                        ))}
-                      </div>
+                      {scopedTrendingTerms.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {scopedTrendingTerms.map((s, i) => (
+                            <motion.button
+                              key={`trending-term-${s}-${i}`}
+                              whileHover={{ scale: 1.05 }}
+                              whileTap={{ scale: 0.95 }}
+                              onClick={() => {
+                                setQuery(s);
+                                performSearch(s);
+                              }}
+                              className="px-4 py-2 bg-white border border-stone-200 rounded-full text-xs font-bold text-stone-600 hover:text-primary hover:border-primary/40 transition-all shadow-xs cursor-pointer"
+                            >
+                              {s}
+                            </motion.button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-stone-400">
+                          {isPremiumMode ? 'Something extraordinary is coming soon.' : 'No trending topics yet.'}
+                        </p>
+                      )}
                     </div>
 
                     {/* AI Recommendations */}
@@ -575,8 +601,8 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     addToCart(item);
+                                    toast.success(`${item.name} added to cart!`, { id: `cart-${item.id}`, duration: 2000 });
                                     onClose();
-                                    setIsCartOpen(true);
                                   }}
                                   className="px-3 py-1.5 bg-stone-100 rounded-lg text-[9px] font-black uppercase tracking-widest text-stone-700 group-hover:bg-primary group-hover:text-white transition-all hover:scale-105"
                                 >
@@ -962,7 +988,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                       <button
                         onClick={() => setSelectedCategory(null)}
                         className={cn(
-                          "px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap",
+                          "px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap cursor-pointer",
                           !selectedCategory ? "bg-primary text-white" : "bg-white border border-stone-200 text-stone-600 hover:text-stone-900 hover:bg-stone-50"
                         )}
                       >
@@ -973,7 +999,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                           key={`cat-filter-${cat}-${idx}`}
                           onClick={() => setSelectedCategory(cat)}
                           className={cn(
-                            "px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap",
+                            "px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap cursor-pointer",
                             selectedCategory === cat ? "bg-primary text-white shadow-lg shadow-primary/20" : "bg-white border border-stone-200 text-stone-600 hover:text-stone-900 hover:bg-stone-50"
                           )}
                         >
@@ -998,15 +1024,27 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                             exit={{ opacity: 0, scale: 0.9, y: 20 }}
                             transition={{ delay: idx * 0.05 }}
                           >
-                            <FoodCard 
-                                item={item} 
+                            {isPremiumMode || isProductPremium(item) ? (
+                              <PremiumProductCard
+                                item={item}
                                 onClick={onClose}
                                 showBuyNow={true}
                                 isAiRecommended={
-                                    item.id === smartRec?.bestMatchId || 
-                                    smartRec?.alternatives?.includes(item.id)
+                                  item.id === smartRec?.bestMatchId ||
+                                  smartRec?.alternatives?.includes(item.id)
                                 }
-                            />
+                              />
+                            ) : (
+                              <FoodCard 
+                                  item={item} 
+                                  onClick={onClose}
+                                  showBuyNow={true}
+                                  isAiRecommended={
+                                      item.id === smartRec?.bestMatchId || 
+                                      smartRec?.alternatives?.includes(item.id)
+                                  }
+                              />
+                            )}
                           </motion.div>
                         ))}
                       </AnimatePresence>
@@ -1014,41 +1052,76 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                   ) : (
                     <div className="space-y-12">
                       <div className="flex flex-col items-center justify-center py-20 text-center space-y-6">
-                        <div className="w-24 h-24 bg-stone-100 rounded-full flex items-center justify-center text-stone-400">
+                        <div className="w-24 h-24 rounded-full bg-stone-100 flex items-center justify-center text-stone-400">
                           <Search size={48} />
                         </div>
                         <div className="space-y-2">
-                          <h3 className="text-xl font-bold text-stone-900">No exact results found</h3>
+                          <h3 className="text-xl font-bold text-stone-900">
+                            {isPremiumMode && scopedItems.length === 0
+                              ? 'Something extraordinary is coming soon.'
+                              : 'No exact results found'}
+                          </h3>
                           <p className="text-stone-500 max-w-sm">
-                            We couldn't find an exact match for "{query}". <br/>
-                            But you might love these instead.
+                            {isPremiumMode && scopedItems.length === 0 ? (
+                              'Our luxury patisserie vault is currently empty. Explore our everyday favorites anytime.'
+                            ) : (
+                              <>
+                                We couldn't find an exact match for "{query}". <br/>
+                                {scopedItems.length > 0 ? 'Explore these curated selections instead.' : ''}
+                              </>
+                            )}
                           </p>
                         </div>
-                        <button 
-                          onClick={clear}
-                          className="px-8 py-4 bg-primary/10 text-primary border border-primary/20 font-black uppercase tracking-widest text-xs rounded-2xl hover:bg-primary/20 transition-all font-mono"
-                        >
-                          Clear Search
-                        </button>
+                        <div className="flex flex-wrap items-center justify-center gap-3">
+                          <button 
+                            onClick={clear}
+                            className="px-8 py-4 bg-primary/10 text-primary border border-primary/20 font-black uppercase tracking-widest text-xs rounded-2xl hover:bg-primary/20 transition-all font-mono cursor-pointer"
+                          >
+                            Clear Search
+                          </button>
+                          {isPremiumMode && scopedItems.length === 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                switchMode('normal');
+                                onClose();
+                              }}
+                              className="px-6 py-4 bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] text-[#1c1917] font-black uppercase tracking-widest text-xs rounded-2xl cursor-pointer shadow-[0_6px_18px_rgba(216,181,109,0.3)]"
+                            >
+                              Return to Everyday Collection
+                            </button>
+                          )}
+                        </div>
                       </div>
 
-                      {/* Fallback items: items in the same category or popular items */}
-                      <div className="space-y-6">
-                        <div className="flex items-center gap-2 text-stone-600">
-                          <Sparkles size={16} className="text-primary" />
-                          <h3 className="text-[10px] font-black uppercase tracking-widest text-stone-700">Recommended for you</h3>
+                      {/* Scoped Fallback items: never cross modes */}
+                      {scopedItems.length > 0 && (
+                        <div className="space-y-6">
+                          <div className="flex items-center gap-2 text-stone-600">
+                            <Sparkles size={16} className="text-primary" />
+                            <h3 className="text-[10px] font-black uppercase tracking-widest text-stone-700">Recommended for you</h3>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                            {scopedItems.slice(0, 4).map((item, idx) => (
+                              isPremiumMode || isProductPremium(item) ? (
+                                <PremiumProductCard
+                                  key={item.id ? `fallback-premium-${item.id}` : `fallback-premium-${idx}`}
+                                  item={item}
+                                  onClick={onClose}
+                                  showBuyNow={true}
+                                />
+                              ) : (
+                                <FoodCard 
+                                  key={item.id ? `fallback-item-${item.id}` : `fallback-item-${idx}`} 
+                                  item={item} 
+                                  onClick={onClose}
+                                  showBuyNow={true}
+                                />
+                              )
+                            ))}
+                          </div>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                          {allItems.slice(0, 4).map((item, idx) => (
-                            <FoodCard 
-                              key={item.id ? `fallback-item-${item.id}` : `fallback-item-${idx}`} 
-                              item={item} 
-                              onClick={onClose}
-                              showBuyNow={true}
-                            />
-                          ))}
-                        </div>
-                      </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1057,12 +1130,12 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
           </div>
 
           {/* Footer Status */}
-          <div className="p-4 border-t border-stone-200 bg-stone-100/90 flex items-center justify-center gap-4 text-stone-500 text-[10px] font-medium uppercase tracking-[0.2em]">
+          <div className="p-4 border-t border-stone-200 bg-stone-100/90 flex items-center justify-center gap-4 text-[10px] text-stone-500 font-medium uppercase tracking-[0.2em]">
             <span className="flex items-center gap-1">
                 <Info size={12} />
                 Fast Intelligent Search Enabled
             </span>
-            <span className="w-1 h-1 bg-stone-300 rounded-full" />
+            <span className="w-1 h-1 rounded-full bg-stone-300" />
             <span>Frosty AI v2.0</span>
           </div>
         </motion.div>

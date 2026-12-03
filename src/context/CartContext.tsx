@@ -74,7 +74,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       haptic.success();
       return [...prev, { ...item, quantity: 1 }];
     });
-    setIsCartOpen(true);
   }, []);
 
   const removeFromCart = useCallback((id: string) => {

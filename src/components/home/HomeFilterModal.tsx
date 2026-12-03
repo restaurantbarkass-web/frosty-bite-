@@ -48,7 +48,7 @@ export const HomeFilterModal: React.FC<HomeFilterModalProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
           />
 
           {/* Modal / Bottom Sheet */}
@@ -62,7 +62,7 @@ export const HomeFilterModal: React.FC<HomeFilterModalProps> = ({
             {/* Header */}
             <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-stone-100">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-[#FDF0EB] text-orange-600 flex items-center justify-center">
+                <div className="w-8 h-8 rounded-full bg-[#FDF0EB] flex items-center justify-center text-orange-600">
                   <ArrowUpDown size={16} />
                 </div>
                 <div>
@@ -73,7 +73,7 @@ export const HomeFilterModal: React.FC<HomeFilterModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
                 aria-label="Close filter"
               >
                 <X size={18} />
@@ -95,7 +95,7 @@ export const HomeFilterModal: React.FC<HomeFilterModalProps> = ({
                         key={opt.id}
                         type="button"
                         onClick={() => onDietaryChange(opt.id)}
-                        className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl border text-sm font-medium transition-all ${
+                        className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl border text-sm font-medium transition-all cursor-pointer ${
                           isSelected
                             ? 'border-orange-500 bg-orange-50/60 text-orange-950 font-bold shadow-xs'
                             : 'border-stone-200 hover:border-stone-300 text-stone-700 bg-stone-50/50'
@@ -129,7 +129,7 @@ export const HomeFilterModal: React.FC<HomeFilterModalProps> = ({
                         key={opt.id}
                         type="button"
                         onClick={() => onSortChange(opt.id)}
-                        className={`flex items-center justify-between px-3.5 py-3 rounded-2xl border text-xs sm:text-sm transition-all ${
+                        className={`flex items-center justify-between px-3.5 py-3 rounded-2xl border text-xs sm:text-sm transition-all cursor-pointer ${
                           isSelected
                             ? 'border-orange-500 bg-orange-50/60 text-orange-950 font-bold'
                             : 'border-stone-200 hover:border-stone-300 text-stone-700 bg-stone-50/50'
@@ -153,14 +153,14 @@ export const HomeFilterModal: React.FC<HomeFilterModalProps> = ({
               <button
                 type="button"
                 onClick={handleReset}
-                className="flex-1 py-3 px-4 rounded-xl border border-stone-300 text-stone-700 text-sm font-semibold hover:bg-stone-100 transition-colors"
+                className="flex-1 py-3 px-4 rounded-xl border border-stone-300 text-stone-700 text-sm font-semibold hover:bg-stone-100 transition-colors cursor-pointer"
               >
                 Reset
               </button>
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 py-3 px-4 rounded-xl bg-orange-500 text-white text-sm font-bold shadow-md shadow-orange-500/25 hover:bg-orange-600 transition-colors"
+                className="flex-1 py-3 px-4 rounded-xl bg-orange-500 text-white text-sm font-bold shadow-md shadow-orange-500/25 hover:bg-orange-600 transition-colors cursor-pointer"
               >
                 Apply Filters
               </button>

@@ -15,16 +15,25 @@ import toast from 'react-hot-toast';
 import { useAppConfig } from '../hooks/useAppConfig';
 import { preloadRoute } from '../utils/preload';
 import { ImageZoom } from '../components/ImageZoom';
+import { filterProductsByMode, isProductPremium } from '../utils/productModeFilter';
+import { normalizeProductRecord } from '../utils/productNormalizer';
+import { PremiumProductCard } from '../components/PremiumProductCard';
+import { LuxuryCrownIcon } from '../components/ui/LuxuryCrownIcon';
+
+const normalizeProductRow = normalizeProductRecord;
 
 const getInitialCachedProduct = (productId?: string): FoodItem | null => {
   if (!productId) return null;
   try {
-    const cachedMenu = localStorage.getItem('menu_cache') || localStorage.getItem('products_cache');
+    const cachedMenu =
+      localStorage.getItem('fb_cache_store:products') ||
+      localStorage.getItem('menu_cache') ||
+      localStorage.getItem('products_cache');
     if (cachedMenu) {
       const parsed = JSON.parse(cachedMenu);
       const items: FoodItem[] = Array.isArray(parsed) ? parsed : (parsed.data || []);
       const found = items.find(item => item.id === productId);
-      if (found) return found;
+      if (found) return normalizeProductRow(found);
     }
   } catch (e) {}
   return null;
@@ -107,17 +116,25 @@ const ProductDetail: React.FC = () => {
 
         if (error) throw error;
         if (data) {
-          setProduct(data);
+          const normalized = normalizeProductRow(data);
+          setProduct(normalized);
           
-          // Fetch related items in same category
+          // Fetch related items in same category strictly isolated to matching collection tier
           const { data: related } = await supabase
             .from('products')
             .select('*')
             .eq('category', data.category)
             .neq('id', id)
-            .limit(6);
+            .limit(12);
           
-          if (related) setRelatedItems(related);
+          if (related) {
+            const normalizedRelated = related.map(normalizeProductRow);
+            const scopedRelated = filterProductsByMode(
+              normalizedRelated,
+              isProductPremium(normalized) ? 'premium' : 'normal'
+            ).slice(0, 6);
+            setRelatedItems(scopedRelated);
+          }
         }
       } catch (err) {
         console.error("Error fetching product:", err);
@@ -152,6 +169,10 @@ const ProductDetail: React.FC = () => {
 
   const handleAddToCart = () => {
     if (!product) return;
+    if (!isOrderingOpen) {
+      toast.error('Store is currently closed. Ordering is temporarily unavailable.');
+      return;
+    }
     if (product.available === false || product.stock_quantity <= 0) {
       toast.error('Sorry, this item is currently out of stock.');
       return;
@@ -167,6 +188,10 @@ const ProductDetail: React.FC = () => {
 
   const handleBuyNow = () => {
     if (!product) return;
+    if (!isOrderingOpen) {
+      toast.error('Store is currently closed. Ordering is temporarily unavailable.');
+      return;
+    }
     if (product.available === false || product.stock_quantity <= 0) {
       toast.error('Sorry, this item is currently out of stock.');
       return;
@@ -184,6 +209,9 @@ const ProductDetail: React.FC = () => {
   if (isLoading || !product) {
     return <ProductPageSkeleton />;
   }
+
+  const isLuxuryProduct = isProductPremium(product);
+  const isActionDisabled = !isOrderingOpen || product.available === false || product.stock_quantity <= 0;
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-stone-900 pb-36">
@@ -268,7 +296,14 @@ const ProductDetail: React.FC = () => {
 
       <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-0 lg:gap-16">
         {/* Product Image Section */}
-        <div className="relative aspect-square md:h-screen lg:sticky lg:top-0 overflow-hidden bg-stone-100 shadow-sm">
+        <div
+          className={cn(
+            "relative aspect-square md:h-screen lg:sticky lg:top-0 overflow-hidden bg-stone-100",
+            isLuxuryProduct
+              ? "ring-2 ring-[#D8B56D]/80 shadow-[0_0_32px_rgba(216,181,109,0.38)]"
+              : "shadow-sm"
+          )}
+        >
           <ImageZoom
             src={product.image}
             alt={product.name}
@@ -297,6 +332,12 @@ const ProductDetail: React.FC = () => {
             transition={{ delay: 0.2 }}
           >
             <div className="flex items-center gap-2 sm:gap-3 mb-3 sm:mb-4 flex-wrap">
+              {isLuxuryProduct && (
+                <span className="px-3 py-1 bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] text-[#1c1917] text-[10px] font-black uppercase tracking-wider rounded-full shadow-[0_0_16px_rgba(216,181,109,0.7)] border border-[#FFF3D1]/70 flex items-center gap-1.5">
+                  <LuxuryCrownIcon size={13} />
+                  <span>PREMIUM</span>
+                </span>
+              )}
               <span className="px-3 py-1 bg-[#E76A54]/10 text-[#E76A54] text-[10px] font-black uppercase tracking-wider rounded-full border border-[#E76A54]/20 shadow-2xs">
                 {product.category}
               </span>
@@ -305,7 +346,7 @@ const ProductDetail: React.FC = () => {
                   🛍 Pickup Available
                 </span>
               )}
-              <div className="flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-700 rounded-full border border-amber-200 text-xs font-bold shadow-2xs">
+              <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-xs font-bold shadow-2xs">
                 <Star size={13} fill="currentColor" className="text-amber-500" />
                 <span>{product.rating} (120+ Reviews)</span>
               </div>
@@ -331,8 +372,8 @@ const ProductDetail: React.FC = () => {
             transition={{ delay: 0.3 }}
             className="grid grid-cols-3 gap-2 sm:gap-4"
           >
-            <div className="bg-white p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl border border-stone-200/80 shadow-2xs flex flex-col items-center text-center gap-1.5 sm:gap-2">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-orange-50 text-[#E76A54] flex items-center justify-center">
+            <div className="p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl bg-white border border-stone-200/80 shadow-2xs flex flex-col items-center text-center gap-1.5 sm:gap-2">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-orange-50 flex items-center justify-center text-[#E76A54]">
                 <Clock size={18} />
               </div>
               <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-tight sm:tracking-widest text-stone-700 leading-tight">
@@ -341,17 +382,21 @@ const ProductDetail: React.FC = () => {
                   : `${product.estimated_delivery_time || 30} Min Delivery`}
               </span>
             </div>
-            <div className="bg-white p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl border border-stone-200/80 shadow-2xs flex flex-col items-center text-center gap-1.5 sm:gap-2">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center">
+            <div className="p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl bg-white border border-stone-200/80 shadow-2xs flex flex-col items-center text-center gap-1.5 sm:gap-2">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-orange-50 flex items-center justify-center text-orange-600">
                 <Flame size={18} />
               </div>
-              <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-tight sm:tracking-widest text-stone-700 leading-tight">Freshly Baked</span>
+              <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-tight sm:tracking-widest text-stone-700 leading-tight">
+                Freshly Baked
+              </span>
             </div>
-            <div className="bg-white p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl border border-stone-200/80 shadow-2xs flex flex-col items-center text-center gap-1.5 sm:gap-2">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <div className="p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl bg-white border border-stone-200/80 shadow-2xs flex flex-col items-center text-center gap-1.5 sm:gap-2">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-600">
                 <ShieldCheck size={18} />
               </div>
-              <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-tight sm:tracking-widest text-stone-700 leading-tight">100% Hygienic</span>
+              <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-tight sm:tracking-widest text-stone-700 leading-tight">
+                100% Hygienic
+              </span>
             </div>
           </motion.div>
 
@@ -360,7 +405,7 @@ const ProductDetail: React.FC = () => {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.4 }}
-            className="space-y-5 sm:space-y-6 bg-white p-4 sm:p-8 rounded-2xl sm:rounded-3xl border border-stone-200/80 shadow-xs overflow-hidden"
+            className="space-y-5 sm:space-y-6 p-4 sm:p-8 rounded-2xl sm:rounded-3xl bg-white border border-stone-200/80 shadow-xs overflow-hidden"
           >
             <div className="grid grid-cols-3 border-b border-stone-200 w-full">
               {(['description', 'reviews', 'ingredients'] as const).map((tab) => (
@@ -392,23 +437,23 @@ const ProductDetail: React.FC = () => {
               )}
               {activeTab === 'reviews' && (
                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
-                  <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200/60">
+                  <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200/60">
                     <div className="flex justify-between items-center mb-2">
                       <span className="font-bold text-stone-900 text-sm">Emily S.</span>
                       <div className="flex text-amber-500">
                         {[1, 2, 3, 4, 5].map(s => <Star key={s} size={12} fill="currentColor" />)}
                       </div>
                     </div>
-                    <p className="text-xs text-stone-600 italic">"The best pastries I've ever tasted! So fresh, rich, and delicious."</p>
+                    <p className="text-xs italic text-stone-600">"The best pastries I've ever tasted! So fresh, rich, and delicious."</p>
                   </div>
-                  <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200/60">
+                  <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200/60">
                     <div className="flex justify-between items-center mb-2">
                       <span className="font-bold text-stone-900 text-sm">Rahul M.</span>
                       <div className="flex text-amber-500">
                         {[1, 2, 3, 4, 5].map(s => <Star key={s} size={12} fill="currentColor" />)}
                       </div>
                     </div>
-                    <p className="text-xs text-stone-600 italic">"Delivered right on time and packaging was super premium. Will order again!"</p>
+                    <p className="text-xs italic text-stone-600">"Delivered right on time and packaging was super premium. Will order again!"</p>
                   </div>
                 </motion.div>
               )}
@@ -426,7 +471,7 @@ const ProductDetail: React.FC = () => {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.5 }}
-              className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 sm:gap-6 bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-stone-200/80 shadow-xs"
+              className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 sm:gap-6 p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-white border border-stone-200/80 shadow-xs"
             >
               <div className="flex items-center justify-between sm:justify-start gap-4">
                 <span className="text-xs font-black uppercase tracking-widest text-stone-500">Quantity</span>
@@ -434,7 +479,7 @@ const ProductDetail: React.FC = () => {
                   <button 
                     type="button"
                     onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white text-stone-800 shadow-2xs flex items-center justify-center hover:bg-stone-50 transition-colors cursor-pointer"
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white shadow-2xs flex items-center justify-center text-stone-800 hover:bg-stone-50 transition-colors cursor-pointer"
                   >
                     <Minus size={15} />
                   </button>
@@ -442,7 +487,7 @@ const ProductDetail: React.FC = () => {
                   <button 
                     type="button"
                     onClick={() => setQuantity(quantity + 1)}
-                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white text-stone-800 shadow-2xs flex items-center justify-center hover:bg-stone-50 transition-colors cursor-pointer"
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white shadow-2xs flex items-center justify-center text-stone-800 hover:bg-stone-50 transition-colors cursor-pointer"
                   >
                     <Plus size={15} />
                   </button>
@@ -479,18 +524,18 @@ const ProductDetail: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddToCart}
-                disabled={product.available === false || product.stock_quantity <= 0}
-                className="flex-1 py-3.5 sm:py-4 bg-stone-900 hover:bg-stone-800 text-white rounded-2xl flex items-center justify-center space-x-2 sm:space-x-3 transition-all duration-300 active:scale-95 shadow-lg disabled:opacity-30 disabled:cursor-not-allowed group text-xs font-black uppercase tracking-wider sm:tracking-widest cursor-pointer"
+                disabled={isActionDisabled}
+                className="flex-1 py-3.5 sm:py-4 rounded-2xl bg-stone-900 text-white flex items-center justify-center space-x-2 sm:space-x-3 hover:bg-stone-800 transition-all duration-300 active:scale-95 shadow-lg disabled:opacity-30 disabled:cursor-not-allowed group text-xs font-black uppercase tracking-wider sm:tracking-widest cursor-pointer"
               >
-                <ShoppingCart size={17} className="group-hover:scale-110 transition-transform text-[#E76A54]" />
-                <span>Add to Cart</span>
+                <ShoppingCart size={17} className="text-[#E76A54] group-hover:scale-110 transition-transform" />
+                <span>{!isOrderingOpen ? 'Store Closed' : 'Add to Cart'}</span>
               </button>
               
               <button
                 type="button"
                 onClick={handleBuyNow}
-                disabled={product.available === false || product.stock_quantity <= 0 || isBuyingNow}
-                className="flex-[1.5] py-3.5 sm:py-4 bg-[#E76A54] hover:bg-[#d55943] text-white rounded-2xl flex items-center justify-center space-x-2 sm:space-x-3 transition-all duration-300 active:scale-95 shadow-xl shadow-[#E76A54]/25 disabled:bg-stone-300 disabled:shadow-none disabled:cursor-not-allowed group relative overflow-hidden text-xs font-black uppercase tracking-wider sm:tracking-widest cursor-pointer"
+                disabled={isActionDisabled || isBuyingNow}
+                className="flex-[1.5] py-3.5 sm:py-4 rounded-2xl bg-[#E76A54] text-white flex items-center justify-center space-x-2 sm:space-x-3 hover:bg-[#d55943] transition-all duration-300 active:scale-95 shadow-xl shadow-[#E76A54]/25 disabled:bg-stone-300 disabled:shadow-none disabled:cursor-not-allowed group relative overflow-hidden text-xs font-black uppercase tracking-wider sm:tracking-widest cursor-pointer"
               >
                 <AnimatePresence mode="wait">
                   {isBuyingNow ? (
@@ -517,7 +562,11 @@ const ProductDetail: React.FC = () => {
                     >
                       <Zap size={18} fill="currentColor" className="group-hover:scale-125 transition-transform" />
                       <span>
-                        {(product.available === false || product.stock_quantity <= 0) ? 'Currently Unavailable' : 'Buy Now'}
+                        {!isOrderingOpen
+                          ? 'Ordering Paused'
+                          : (product.available === false || product.stock_quantity <= 0)
+                            ? 'Currently Unavailable'
+                            : 'Buy Now'}
                       </span>
                     </motion.div>
                   )}
@@ -542,12 +591,10 @@ const ProductDetail: React.FC = () => {
                  <Sparkles size={24} />
               </div>
               <div className="space-y-1">
-                <h2 className="text-3xl sm:text-4xl lg:text-5xl font-display uppercase tracking-tighter leading-none text-stone-900">
+                <h2 className="text-3xl sm:text-4xl lg:text-5xl font-display uppercase tracking-tighter text-stone-900 leading-none">
                   You Might Also Like
                 </h2>
-                <p className="text-stone-500 font-bold uppercase tracking-widest text-[10px]">
-                  More from {product.category} for your cravings
-                </p>
+                <p className="text-stone-500 font-bold uppercase tracking-widest text-[10px]">More from {product.category} for your cravings</p>
               </div>
             </div>
           </motion.div>
@@ -555,7 +602,11 @@ const ProductDetail: React.FC = () => {
           <div className="flex space-x-6 overflow-x-auto pb-8 scrollbar-hide -mx-6 px-6 touch-carousel overscroll-x-contain">
             {relatedItems.map((item) => (
               <div key={item.id} className="w-72 shrink-0">
-                <FoodCard item={item} />
+                {isProductPremium(item) ? (
+                  <PremiumProductCard item={item} />
+                ) : (
+                  <FoodCard item={item} />
+                )}
               </div>
             ))}
           </div>
@@ -575,18 +626,20 @@ const ProductDetail: React.FC = () => {
           <button
             type="button"
             onClick={handleAddToCart}
-            disabled={product.available === false || product.stock_quantity <= 0}
-            className="flex-1 py-3.5 sm:py-4 bg-stone-900 hover:bg-stone-800 text-white rounded-2xl flex items-center justify-center space-x-2 sm:space-x-3 transition-all duration-300 active:scale-95 shadow-md disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+            disabled={isActionDisabled}
+            className="flex-1 py-3.5 sm:py-4 rounded-2xl bg-stone-900 text-white flex items-center justify-center space-x-2 sm:space-x-3 hover:bg-stone-800 transition-all duration-300 active:scale-95 shadow-md disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
           >
-            <ShoppingCart size={17} className="group-hover:scale-110 transition-transform text-[#E76A54]" />
-            <span className="text-[11px] sm:text-xs font-black uppercase tracking-wider sm:tracking-[0.15em] whitespace-nowrap">Add to Cart</span>
+            <ShoppingCart size={17} className="text-[#E76A54] group-hover:scale-110 transition-transform" />
+            <span className="text-[11px] sm:text-xs font-black uppercase tracking-wider sm:tracking-[0.15em] whitespace-nowrap">
+              {!isOrderingOpen ? 'Store Closed' : 'Add to Cart'}
+            </span>
           </button>
           
           <button
             type="button"
             onClick={handleBuyNow}
-            disabled={product.available === false || product.stock_quantity <= 0 || isBuyingNow}
-            className="flex-[1.4] sm:flex-[1.5] py-3.5 sm:py-4 bg-[#E76A54] hover:bg-[#d55943] text-white rounded-2xl flex items-center justify-center space-x-2 sm:space-x-3 transition-all duration-300 active:scale-95 shadow-xl shadow-[#E76A54]/25 disabled:bg-stone-300 disabled:shadow-none disabled:cursor-not-allowed group relative overflow-hidden cursor-pointer"
+            disabled={isActionDisabled || isBuyingNow}
+            className="flex-[1.4] sm:flex-[1.5] py-3.5 sm:py-4 rounded-2xl bg-[#E76A54] text-white flex items-center justify-center space-x-2 sm:space-x-3 hover:bg-[#d55943] transition-all duration-300 active:scale-95 shadow-xl shadow-[#E76A54]/25 disabled:bg-stone-300 disabled:shadow-none disabled:cursor-not-allowed group relative overflow-hidden cursor-pointer"
           >
             <AnimatePresence mode="wait">
               {isBuyingNow ? (
@@ -613,7 +666,11 @@ const ProductDetail: React.FC = () => {
                 >
                   <Zap size={17} fill="currentColor" className="group-hover:scale-125 transition-transform" />
                   <span className="text-[11px] sm:text-xs font-black uppercase tracking-wider sm:tracking-[0.15em] whitespace-nowrap">
-                    {(product.available === false || product.stock_quantity <= 0) ? 'Unavailable' : 'Buy Now'}
+                    {!isOrderingOpen
+                      ? 'Store Closed'
+                      : (product.available === false || product.stock_quantity <= 0)
+                        ? 'Unavailable'
+                        : 'Buy Now'}
                   </span>
                 </motion.div>
               )}

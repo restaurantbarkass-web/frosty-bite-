@@ -1,6 +1,7 @@
 import { supabase } from '../../supabase';
 import { CacheManager } from '../cache/CacheManager';
 import { CacheNamespace, CacheKeys } from '../cache/CacheKeys';
+import { normalizeProductRecord } from '../../utils/productNormalizer';
 
 class MasterRealtimeManager {
   private static instance: MasterRealtimeManager;
@@ -125,11 +126,11 @@ class MasterRealtimeManager {
    */
   private async handleProductChange(payload: any): Promise<void> {
     try {
-      const cached = (await CacheManager.get<any[]>(CacheKeys.PRODUCTS, CacheNamespace.STORE)) || [];
+      const cached = await CacheManager.get<any[]>(CacheKeys.PRODUCTS, CacheNamespace.STORE);
       const eventType = payload.eventType;
       const record = payload.new || payload.old;
 
-      if (!record?.id) {
+      if (!record?.id || !Array.isArray(cached) || cached.length === 0) {
         await CacheManager.invalidate(CacheKeys.PRODUCTS, CacheNamespace.STORE);
         return;
       }
@@ -137,12 +138,15 @@ class MasterRealtimeManager {
       let updatedList = [...cached];
 
       if (eventType === 'INSERT') {
-        const exists = updatedList.some((p) => p.id === record.id);
+        const normalized = normalizeProductRecord(record);
+        const exists = updatedList.some((p) => p.id === normalized.id);
         if (!exists) {
-          updatedList.unshift(record);
+          updatedList.unshift(normalized);
         }
       } else if (eventType === 'UPDATE') {
-        updatedList = updatedList.map((p) => (p.id === record.id ? { ...p, ...record } : p));
+        updatedList = updatedList.map((p) =>
+          p.id === record.id ? normalizeProductRecord({ ...p, ...record }) : p
+        );
       } else if (eventType === 'DELETE') {
         updatedList = updatedList.filter((p) => p.id !== record.id);
       }

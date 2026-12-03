@@ -3,16 +3,21 @@ import { useLocation, Link, useNavigate } from 'react-router-dom';
 import { useMetadata } from '../hooks/useMetadata';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
-import { Search, Sparkles, ChevronRight, AlertTriangle, X, Flame, Leaf, ChevronDown, SlidersHorizontal, ShoppingBag } from 'lucide-react';
+import { Search, ChevronRight, AlertTriangle, X, Flame, Leaf, ChevronDown, SlidersHorizontal, ShoppingBag } from 'lucide-react';
 import { CATEGORIES, MENU_ITEMS, RESTAURANT_WHATSAPP } from '../constants';
 import { FoodCard } from '../components/FoodCard';
+import { PremiumProductCard } from '../components/PremiumProductCard';
 import { FoodCardSkeleton } from '../components/FoodCardSkeleton';
 import { FoodItem } from '../types';
 import { useAppConfig } from '../hooks/useAppConfig';
 import { useAuth } from '../context/AuthContext';
 import { useMenu } from '../context/MenuContext';
+import { usePremiumMode } from '../context/PremiumModeContext';
+import { isProductPremium, filterProductsByMode } from '../utils/productModeFilter';
+import { ModeSwitcher } from '../components/ModeSwitcher';
 import toast from 'react-hot-toast';
 import { OptimizedImage } from '../components/ui/OptimizedImage';
+import { LuxuryCrownIcon } from '../components/ui/LuxuryCrownIcon';
 import { UNIVERSAL_LOGO_URL } from '../constants/logo';
 import { HomeShell } from '../components/home/HomeShell';
 import { HomeHeader } from '../components/home/HomeHeader';
@@ -95,6 +100,7 @@ const isSpicyItem = (item: FoodItem) => {
 export const Home: React.FC = () => {
   const location = useLocation();
   const { items: displayItems, categories: menuCategories, loading: isMenuLoading } = useMenu();
+  const { mode, isPremiumMode, switchMode } = usePremiumMode();
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [dietaryFilter, setDietaryFilter] = useState<'All' | 'Vegetarian' | 'Spicy'>('All');
   const [sortBy, setSortBy] = useState<string>('popularity');
@@ -102,10 +108,21 @@ export const Home: React.FC = () => {
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   
   const { isOrderingOpen, isPickupOnly } = useAppConfig();
+  const { isAdmin } = useAuth();
   const navigate = useNavigate();
 
+  const prevModeRef = React.useRef(mode);
+  useEffect(() => {
+    if (prevModeRef.current !== mode) {
+      prevModeRef.current = mode;
+      setSelectedCategory('All');
+    }
+  }, [mode]);
+
+  const modeItems = React.useMemo(() => filterProductsByMode(displayItems, mode), [displayItems, mode]);
+
   useMetadata({
-    title: 'Delicious Desserts & Quick Bites',
+    title: isPremiumMode ? 'Luxury Collection | Frosty Bite Bakery' : 'Delicious Desserts & Quick Bites',
     description: 'Order your favorite treats from Frosty Bite! Explore our delicious cheesecakes, ice creams, burgers, and more with lightning fast hot/cold delivery.',
     keywords: ['desserts', 'fast food', 'cheesecakes', 'burgers', 'shakes', 'Frosty Bite ordering', 'Cuttack sweets']
   });
@@ -151,7 +168,7 @@ export const Home: React.FC = () => {
   }, [location.search, location.state]);
 
   const filteredItems = React.useMemo(() => {
-    let result = displayItems.filter(item => {
+    let result = modeItems.filter(item => {
       const matchesCategory = selectedCategory === 'All' || (item.category && item.category === selectedCategory);
       const nameMatch = (item.name || '').toLowerCase();
       const searchMatch = (searchQuery || '').toLowerCase();
@@ -184,12 +201,15 @@ export const Home: React.FC = () => {
       }
       return 0;
     });
-  }, [displayItems, selectedCategory, searchQuery, dietaryFilter, sortBy]);
+  }, [modeItems, selectedCategory, searchQuery, dietaryFilter, sortBy]);
 
   return (
     <HomeShell>
       {/* 1. Home Page Top / Header Bar */}
       <HomeHeader />
+
+      {/* 1b. Storefront Mode Switcher */}
+      <ModeSwitcher variant="bar" />
 
       {/* 2. Search Bar + 3. Circular Filter Button */}
       <HomeSearch 
@@ -247,7 +267,7 @@ export const Home: React.FC = () => {
         {/* Slot 5: Bestsellers */}
         <div className="mb-6">
           <HomeBestsellers 
-            items={displayItems}
+            items={modeItems}
             onViewAll={() => {
               const el = document.getElementById('menu-section');
               el?.scrollIntoView({ behavior: 'smooth' });
@@ -267,14 +287,18 @@ export const Home: React.FC = () => {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 10 }}
-              className="mb-8 p-4 sm:p-5 bg-rose-50 border border-rose-200/80 rounded-2xl flex items-center gap-4 text-rose-950 shadow-xs"
+              className="mb-8 p-4 sm:p-5 rounded-2xl bg-rose-50 border border-rose-200/80 text-rose-950 flex items-center gap-4 shadow-xs"
             >
-              <div className="w-10 h-10 bg-rose-100 rounded-xl flex items-center justify-center text-rose-600 shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center text-rose-600 shrink-0">
                 <AlertTriangle size={20} className="animate-bounce" />
               </div>
               <div>
-                <h4 className="text-sm font-bold tracking-tight text-rose-900">Online Orders are Currently Closed</h4>
-                <p className="text-xs text-rose-700/90 mt-0.5">We are not accepting new orders at this moment. Please check back later!</p>
+                <h4 className="text-sm font-bold text-rose-900 tracking-tight">
+                  Online Orders are Currently Closed
+                </h4>
+                <p className="text-xs text-rose-700/90 mt-0.5">
+                  We are not accepting new orders at this moment. Please check back later!
+                </p>
               </div>
             </motion.div>
           ) : isPickupOnly ? (
@@ -282,9 +306,9 @@ export const Home: React.FC = () => {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 10 }}
-              className="mb-8 p-4 sm:p-5 bg-amber-50 border border-amber-200/80 rounded-2xl flex items-center gap-4 text-amber-950 shadow-xs"
+              className="mb-8 p-4 sm:p-5 rounded-2xl bg-amber-50 border border-amber-200/80 text-amber-950 flex items-center gap-4 shadow-xs"
             >
-              <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center text-amber-700 shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-amber-700 shrink-0">
                 <ShoppingBag size={20} />
               </div>
               <div>
@@ -292,7 +316,9 @@ export const Home: React.FC = () => {
                   <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 font-bold text-[10px] uppercase tracking-wider">
                     🛍 Pickup Only
                   </span>
-                  <h4 className="text-sm font-bold text-amber-950">In-Store Bakery Collection Active</h4>
+                  <h4 className="text-sm font-bold text-amber-950">
+                    In-Store Bakery Collection Active
+                  </h4>
                 </div>
                 <p className="text-xs text-amber-800 leading-relaxed">
                   Place your order online and pick it up fresh from our bakery counter. Home delivery is currently paused.
@@ -303,13 +329,26 @@ export const Home: React.FC = () => {
         </AnimatePresence>
 
         {/* Food Grid / Baked Goods Menu Section */}
-        <div id="menu-section" className="pt-6 border-t border-neutral-200/80 scroll-mt-24">
+        <div
+          id="menu-section"
+          className="pt-6 border-t border-neutral-200/80 scroll-mt-24 transition-colors duration-300"
+        >
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
             <div className="space-y-0.5">
-              <h2 className="text-2xl sm:text-3xl font-bold font-serif text-stone-900 tracking-tight">
-                {selectedCategory === 'All' ? 'Our Baked Collection' : `${selectedCategory}`}
-              </h2>
-              <p className="text-xs text-stone-500 font-medium">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="text-2xl sm:text-3xl font-bold font-serif tracking-tight text-stone-900">
+                  {selectedCategory === 'All'
+                    ? (isPremiumMode ? 'Luxury Collection' : 'Our Baked Collection')
+                    : selectedCategory}
+                </h2>
+                {isPremiumMode && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] text-[#1c1917] text-[10px] font-black uppercase tracking-wider shadow-[0_0_12px_rgba(216,181,109,0.55)] inline-flex items-center gap-1">
+                    <LuxuryCrownIcon size={12} />
+                    <span>Premium</span>
+                  </span>
+                )}
+              </div>
+              <p className="text-xs font-medium text-stone-500">
                 Showing {filteredItems.length} fresh {filteredItems.length === 1 ? 'treat' : 'treats'}
               </p>
             </div>
@@ -372,7 +411,7 @@ export const Home: React.FC = () => {
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
-                  className="pl-9 pr-8 py-2 text-xs font-semibold bg-white border border-stone-200 hover:border-stone-300 text-stone-800 rounded-xl outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500/50 transition-all appearance-none cursor-pointer min-w-[170px] shadow-2xs"
+                  className="pl-9 pr-8 py-2 text-xs font-semibold bg-white border border-stone-200 hover:border-stone-300 rounded-xl outline-none text-stone-800 focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500/50 transition-all appearance-none cursor-pointer min-w-[170px] shadow-2xs"
                 >
                   <option value="popularity">Popularity</option>
                   <option value="rating">Top Rated</option>
@@ -393,16 +432,56 @@ export const Home: React.FC = () => {
                 <FoodCardSkeleton key={`skeleton-${index}`} />
               ))
             ) : (
-              filteredItems.map((item, idx) => (
-                <FoodCard key={item.id ? `food-${item.id}` : `food-${idx}`} item={item} />
-              ))
+              filteredItems.map((item, idx) =>
+                isPremiumMode || isProductPremium(item) ? (
+                  <PremiumProductCard key={item.id ? `premium-${item.id}` : `premium-${idx}`} item={item} />
+                ) : (
+                  <FoodCard key={item.id ? `food-${item.id}` : `food-${idx}`} item={item} />
+                )
+              )
             )}
           </div>
 
-          {!isMenuLoading && filteredItems.length === 0 && (
+          {!isMenuLoading && isPremiumMode && modeItems.length === 0 ? (
+            <div className="text-center py-14 sm:py-20 bg-white rounded-3xl border-2 border-[#D8B56D]/55 p-8 my-6 shadow-[0_12px_36px_rgba(216,181,109,0.22)]">
+              <div className="w-16 h-16 rounded-full bg-amber-50 border border-[#D8B56D]/45 flex items-center justify-center mx-auto mb-5 text-[#9B7737] shadow-[0_0_20px_rgba(216,181,109,0.3)]">
+                <LuxuryCrownIcon size={26} />
+              </div>
+              <h3 className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 tracking-tight mb-2">
+                Something extraordinary is coming soon.
+              </h3>
+              <p className="text-stone-600 text-xs sm:text-sm max-w-md mx-auto mb-6 leading-relaxed">
+                {isAdmin
+                  ? 'No products are marked as Luxury yet. Mark any cake with "Add to Luxury Collection" in Admin Menu Management to display it here.'
+                  : 'Our master bakers are crafting our next limited-edition luxury collection. Explore our freshly baked everyday treats in the meantime.'}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/admin')}
+                    className="px-6 py-3 bg-[#4A2E2A] text-white rounded-full text-xs font-black uppercase tracking-wider hover:bg-stone-900 transition-all cursor-pointer shadow-sm"
+                  >
+                    Mark Cakes as Luxury
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => switchMode('normal')}
+                  className="px-6 py-3 bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] text-[#1c1917] rounded-full text-xs font-black uppercase tracking-wider hover:brightness-105 transition-all cursor-pointer shadow-[0_6px_20px_rgba(216,181,109,0.35)]"
+                >
+                  Return to Everyday Collection
+                </button>
+              </div>
+            </div>
+          ) : !isMenuLoading && filteredItems.length === 0 ? (
             <div className="text-center py-16 bg-stone-50 rounded-2xl border border-stone-200/60 p-8 my-4">
-              <p className="text-stone-700 font-semibold text-base mb-2">No treats found matching your search.</p>
-              <p className="text-stone-500 text-xs mb-4">Try clearing your filters or exploring our recommended bestsellers.</p>
+              <p className="text-stone-700 font-semibold text-base mb-2">
+                No treats found matching your search.
+              </p>
+              <p className="text-stone-500 text-xs mb-4">
+                Try clearing your filters to explore all available creations.
+              </p>
               <button
                 type="button"
                 onClick={() => {
@@ -410,12 +489,12 @@ export const Home: React.FC = () => {
                   setSelectedCategory('All');
                   setDietaryFilter('All');
                 }}
-                className="px-4 py-2 bg-stone-900 text-white rounded-full text-xs font-bold hover:bg-stone-800 transition-colors"
+                className="px-4 py-2 bg-stone-900 text-white rounded-full text-xs font-bold hover:bg-stone-800 transition-colors cursor-pointer"
               >
                 Reset All Filters
               </button>
             </div>
-          )}
+          ) : null}
         </div>
 
         {/* Reviews Section */}
@@ -429,7 +508,9 @@ export const Home: React.FC = () => {
         <section className="mt-8 pt-8 pb-4 border-t border-neutral-200/80">
           <div className="bg-[#FFFDFB] p-6 sm:p-10 rounded-3xl border border-neutral-200/80 shadow-xs flex flex-col md:flex-row items-center justify-between gap-6">
             <div className="space-y-2 max-w-xl text-center md:text-left">
-              <span className="text-[10px] uppercase tracking-widest font-bold text-[#E5A970]">Artisan Craftsmanship</span>
+              <span className="text-[10px] uppercase tracking-widest font-bold text-[#E5A970]">
+                Artisan Craftsmanship
+              </span>
               <h3 className="font-serif text-2xl sm:text-3xl font-bold text-neutral-900 tracking-tight">
                 Bulk Orders &amp; Custom Celebration Cakes
               </h3>

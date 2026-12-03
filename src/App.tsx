@@ -38,6 +38,10 @@ import { isSupabaseConfigured } from './supabase';
 import { useAuth } from './context/AuthContext';
 import { useCart, useCartActions } from './context/CartContext';
 import { useMenu } from './context/MenuContext';
+import { PremiumModeProvider, usePremiumMode } from './context/PremiumModeContext';
+import { PremiumTransitionOverlay } from './components/PremiumTransitionOverlay';
+import { FloatingCartBar } from './components/FloatingCartBar';
+import { filterProductsByMode } from './utils/productModeFilter';
 import { requestForToken, subscribeToMessages } from './utils/messaging';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 
@@ -111,8 +115,11 @@ function AppContent() {
   const { geofencingEnabled } = useAppConfig();
   const { isCartOpen, setIsCartOpen } = useCart();
   const { items, loading: menuLoading } = useMenu();
+  const { mode } = usePremiumMode();
+  const modeItems = React.useMemo(() => filterProductsByMode(items, mode), [items, mode]);
   const [isSearching, setIsSearching] = useState(false);
   const [isSearchOverlayOpen, setIsSearchOverlayOpen] = useState(false);
+  const [isBottomNavVisible, setIsBottomNavVisible] = useState(true);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' ? !navigator.onLine : false);
   const [showVerificationBanner, setShowVerificationBanner] = useState(true);
@@ -274,6 +281,20 @@ function AppContent() {
   const showCartSidebar = !isAdminPage && !isAuthPage && !isUPICheckoutPage && !isCheckoutPage && !isFeedbackPage && !isLoyaltyPage;
   const showNavbar = !isHomePage && !isAdminPage && !isAuthPage && !isUPICheckoutPage && !isProductPage && !isFeedbackPage && !isCampaignPage && !isLoyaltyPage;
   const hideNavFooter = isAdminPage || isProductPage || isSearching || isAuthPage || isUPICheckoutPage || isCheckoutPage || isFeedbackPage || isLoyaltyPage;
+  const isOrderConfirmationOrTrackingPage =
+    location.pathname.startsWith('/order-tracking') ||
+    location.pathname.startsWith('/track') ||
+    /^\/orders\/.+/.test(location.pathname);
+  const isAccountDeletionPage = location.pathname.startsWith('/delete-account');
+  const isCartRoute = location.pathname === '/cart';
+  const isBottomNavRendered = !hideNavFooter && !isCartOpen && location.pathname !== '/profile';
+  const hideFloatingCartBar =
+    hideNavFooter ||
+    isOrderConfirmationOrTrackingPage ||
+    isAccountDeletionPage ||
+    isCartRoute ||
+    isSearchOverlayOpen ||
+    showOnboarding;
 
   const { bootState } = useBoot();
 
@@ -288,12 +309,19 @@ function AppContent() {
   return (
     <div 
       className={cn(
-        "min-h-screen font-sans overflow-x-hidden transition-colors",
-        isHomePage ? "bg-[#FAF8F5] text-stone-900" : "bg-background text-foreground"
+        "min-h-screen font-sans overflow-x-hidden transition-colors duration-300",
+        isHomePage
+          ? "bg-[#FAF8F5] text-stone-900"
+          : "bg-background text-foreground"
       )}
-      style={isHomePage ? { backgroundColor: '#FAF8F5' } : undefined}
+      style={
+        isHomePage
+          ? { backgroundColor: '#FAF8F5' }
+          : undefined
+      }
     >
       <CustomToaster />
+      <PremiumTransitionOverlay />
       
       <AnimatePresence>
         {showOnboarding && (
@@ -342,7 +370,16 @@ function AppContent() {
           <CartSidebar />
         </Suspense>
       )}
-      {!hideNavFooter && !isCartOpen && location.pathname !== '/profile' && <BottomNav onCartClick={() => setIsCartOpen(true)} />}
+      {isBottomNavRendered && (
+        <BottomNav
+          onCartClick={() => setIsCartOpen(true)}
+          onVisibilityChange={setIsBottomNavVisible}
+        />
+      )}
+      <FloatingCartBar
+        isBottomNavVisible={isBottomNavRendered && isBottomNavVisible}
+        isHidden={hideFloatingCartBar}
+      />
       <FlyingCartOverlay />
       
       {isSearchOverlayOpen && (
@@ -353,7 +390,7 @@ function AppContent() {
                 setIsSearchOverlayOpen(false);
                 setInitialSearchQuery('');
             }} 
-            allItems={items}
+            allItems={modeItems}
             initialScan={isSearchOverlayScan}
             initialQuery={initialSearchQuery}
           />
@@ -363,7 +400,7 @@ function AppContent() {
       <main className={cn(
         "transition-all flex-1 flex flex-col min-h-svh relative",
         showNavbar && location.pathname !== '/profile' && "pt-24 md:pt-28",
-        !hideNavFooter && location.pathname !== '/profile' && "pb-40 md:pb-0"
+        !hideNavFooter && location.pathname !== '/profile' && "pb-40 md:pb-24"
       )}>
         {/* IntroSplash is rendered full-screen on initial page mount */}
 
@@ -487,33 +524,60 @@ function AppContent() {
       </main>
 
       {!hideNavFooter && (
-        <footer className={cn("border-t border-border bg-secondary/10", "pb-44 md:pb-0")}>
+        <footer className="border-t border-border bg-secondary/10 pb-44 md:pb-0 transition-colors duration-300">
           <div className="max-w-7xl mx-auto px-6 py-12 md:py-16">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-12">
               <div className="space-y-6 text-center md:text-left">
                 <Logo size="sm" />
-                <p className="text-muted-foreground text-sm max-w-xs mx-auto md:mx-0 leading-relaxed">
+                <p className="text-sm max-w-xs mx-auto md:mx-0 leading-relaxed text-muted-foreground">
                   Artisan bakery and frosty treats crafted with love. Experience the perfect blend of warmth and chill.
                 </p>
               </div>
 
               <div className="flex flex-wrap justify-center md:justify-end gap-x-8 gap-y-4">
-                <Link to="/faq" className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-all">
+                <Link
+                  to="/faq"
+                  className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-all"
+                >
                   FAQ
                 </Link>
-                <a href="https://www.instagram.com/frosty_bite07?igsh=dXpqZXE0Y2pvOWt0" target="_blank" rel="noreferrer" className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-all">
+                <a
+                  href="https://www.instagram.com/frosty_bite07?igsh=dXpqZXE0Y2pvOWt0"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-all"
+                >
                   Instagram
                 </a>
-                <a href={`https://wa.me/${RESTAURANT_WHATSAPP}`} target="_blank" rel="noreferrer" className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-all">
+                <a
+                  href={`https://wa.me/${RESTAURANT_WHATSAPP}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-all"
+                >
                   Support
                 </a>
-                <a href="https://frosty-bite-privacy-and-policy.vercel.app/" target="_blank" rel="noopener noreferrer" className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-all">Privacy</a>
-                <a href="https://frosty-bite-privacy-and-policy.vercel.app/" target="_blank" rel="noopener noreferrer" className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-all">Terms</a>
+                <a
+                  href="https://frosty-bite-privacy-and-policy.vercel.app/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-all"
+                >
+                  Privacy
+                </a>
+                <a
+                  href="https://frosty-bite-privacy-and-policy.vercel.app/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-primary transition-all"
+                >
+                  Terms
+                </a>
               </div>
             </div>
 
             <div className="mt-12 pt-8 border-t border-border flex flex-col md:flex-row items-center justify-between gap-4">
-              <p className="text-muted-foreground/60 text-[10px] font-medium uppercase tracking-widest">
+              <p className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground/60">
                 © 2026 Frosty Bite. Crafted for excellence.
               </p>
             </div>
@@ -533,25 +597,27 @@ export default function App() {
   return (
     <Router>
       <ThemeProvider>
-        <PerformanceTierProvider>
-          <AuthProvider>
-            <ConfigProvider>
-              <BootProvider>
-                <VersionProvider>
-                  <GeofenceProvider>
-                    <MenuProvider>
-                      <NotificationProvider>
-                        <CartProvider>
-                          <AppContent />
-                        </CartProvider>
-                      </NotificationProvider>
-                    </MenuProvider>
-                  </GeofenceProvider>
-                </VersionProvider>
-              </BootProvider>
-            </ConfigProvider>
-          </AuthProvider>
-        </PerformanceTierProvider>
+        <PremiumModeProvider>
+          <PerformanceTierProvider>
+            <AuthProvider>
+              <ConfigProvider>
+                <BootProvider>
+                  <VersionProvider>
+                    <GeofenceProvider>
+                      <MenuProvider>
+                        <NotificationProvider>
+                          <CartProvider>
+                            <AppContent />
+                          </CartProvider>
+                        </NotificationProvider>
+                      </MenuProvider>
+                    </GeofenceProvider>
+                  </VersionProvider>
+                </BootProvider>
+              </ConfigProvider>
+            </AuthProvider>
+          </PerformanceTierProvider>
+        </PremiumModeProvider>
       </ThemeProvider>
     </Router>
   );

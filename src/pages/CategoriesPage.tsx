@@ -6,7 +6,6 @@ import {
   Search, 
   X, 
   ShoppingBag, 
-  Sparkles, 
   RefreshCw, 
   AlertCircle,
   SlidersHorizontal,
@@ -16,11 +15,17 @@ import {
   LayoutGrid
 } from 'lucide-react';
 import { useMenu } from '../context/MenuContext';
+import { useAuth } from '../context/AuthContext';
 import { useCartState, useCartActions } from '../context/CartContext';
+import { usePremiumMode } from '../context/PremiumModeContext';
+import { filterProductsByMode, getModeCategories, isProductPremium } from '../utils/productModeFilter';
 import { useMetadata } from '../hooks/useMetadata';
 import { cn } from '../lib/utils';
 import { FoodItem } from '../types';
 import { FoodCard } from '../components/FoodCard';
+import { PremiumProductCard } from '../components/PremiumProductCard';
+import { ModeSwitcher } from '../components/ModeSwitcher';
+import { LuxuryCrownIcon } from '../components/ui/LuxuryCrownIcon';
 import { FoodCardSkeleton } from '../components/FoodCardSkeleton';
 import { CategoriesPageSkeleton } from '../components/CategoriesPageSkeleton';
 import { categoryService, Category } from '../services/categoryService';
@@ -163,8 +168,10 @@ export const CategoriesPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { items, categories: rawCategories, loading, refreshMenu } = useMenu();
+  const { isAdmin } = useAuth();
   const { totalItems } = useCartState();
   const { setIsCartOpen } = useCartActions();
+  const { mode, isPremiumMode, switchMode } = usePremiumMode();
 
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -174,8 +181,18 @@ export const CategoriesPage: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [managedCategories, setManagedCategories] = useState<Category[]>([]);
 
+  const prevModeRef = React.useRef(mode);
+  useEffect(() => {
+    if (prevModeRef.current !== mode) {
+      prevModeRef.current = mode;
+      setSelectedCategory('All');
+    }
+  }, [mode]);
+
+  const modeItems = useMemo(() => filterProductsByMode(items || [], mode), [items, mode]);
+
   useMetadata({
-    title: 'Categories & All Products — Frosty Bite Bakery',
+    title: isPremiumMode ? 'Luxury Categories & Editions — Frosty Bite Bakery' : 'Categories & All Products — Frosty Bite Bakery',
     description: 'Explore all bakery categories and fresh products from Frosty Bite. Freshly baked cakes, pastries, sourdough breads, cookies, cupcakes and beverages.',
     keywords: ['bakery categories', 'all bakery products', 'cakes', 'pastries', 'breads', 'cookies', 'Frosty Bite menu']
   });
@@ -196,9 +213,13 @@ export const CategoriesPage: React.FC = () => {
     return () => unsubscribe();
   }, []);
 
-  // Calculate unique categories from database products and managed categories
+  // Calculate unique categories scoped strictly to the active storefront mode
   const computedCategories = useMemo(() => {
-    const fromProducts = (items || []).map(i => i.category).filter(Boolean);
+    if (isPremiumMode) {
+      return getModeCategories(items || [], 'premium').filter(c => c !== 'All');
+    }
+
+    const fromProducts = modeItems.map(i => i.category).filter(Boolean);
     const fromManaged = managedCategories.filter(c => c.is_active).map(c => c.name);
     const combined = Array.from(new Set([...fromManaged, ...fromProducts]));
 
@@ -208,21 +229,21 @@ export const CategoriesPage: React.FC = () => {
     }
 
     return combined;
-  }, [items, rawCategories, managedCategories]);
+  }, [items, modeItems, isPremiumMode, rawCategories, managedCategories]);
 
-  // Aggregate stats per category
+  // Aggregate stats per category from mode-isolated items
   const categoryStats = useMemo(() => {
     const stats: Record<string, { count: number; minPrice: number; image: string; items: FoodItem[] }> = {};
 
     computedCategories.forEach(cat => {
-      const catItems = items.filter(i => (i.category || '').toLowerCase() === cat.toLowerCase());
+      const catItems = modeItems.filter(i => (i.category || '').toLowerCase() === cat.toLowerCase());
       const availableItems = catItems.filter(i => i.available !== false);
       const minPrice = catItems.length > 0 ? Math.min(...catItems.map(i => i.price)) : 0;
       
       const managedMatch = managedCategories.find(c => c.name.toLowerCase() === cat.toLowerCase());
       const topItem = [...catItems].sort((a, b) => (b.rating || 0) - (a.rating || 0))[0];
       const fallbackMeta = CATEGORY_METADATA[cat] || DEFAULT_CATEGORY_META;
-      const bestImage = managedMatch?.image || topItem?.image || fallbackMeta.image;
+      const bestImage = topItem?.image || managedMatch?.image || fallbackMeta.image;
 
       stats[cat] = {
         count: catItems.length,
@@ -233,11 +254,11 @@ export const CategoriesPage: React.FC = () => {
     });
 
     return stats;
-  }, [computedCategories, items, managedCategories]);
+  }, [computedCategories, modeItems, managedCategories]);
 
-  // Filtered & Sorted Product Items from Backend
+  // Filtered & Sorted Product Items strictly from modeItems
   const displayedProducts = useMemo(() => {
-    let result = [...items];
+    let result = [...modeItems];
 
     // Filter by Category
     if (selectedCategory !== 'All') {
@@ -280,7 +301,7 @@ export const CategoriesPage: React.FC = () => {
     }
 
     return result;
-  }, [items, selectedCategory, searchQuery, dietaryFilter, sortBy]);
+  }, [modeItems, selectedCategory, searchQuery, dietaryFilter, sortBy]);
 
   // Handle Category selection
   const handleSelectCategory = useCallback((categoryName: string) => {
@@ -319,9 +340,9 @@ export const CategoriesPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-stone-900 flex flex-col selection:bg-[#E76A54]/20">
+    <div className="min-h-screen bg-[#FAF8F5] text-stone-900 selection:bg-[#E76A54]/20 flex flex-col">
       
-      {/* 1. Professional White Sticky Header */}
+      {/* 1. Sticky Header */}
       <header 
         className="sticky top-0 z-40 bg-white border-b border-stone-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
         style={{
@@ -351,7 +372,7 @@ export const CategoriesPage: React.FC = () => {
               </span>
             </div>
             <h1 className="text-base sm:text-lg font-bold font-serif text-stone-900 tracking-tight leading-tight">
-              Categories & Menu
+              Categories &amp; Menu
             </h1>
           </div>
 
@@ -374,8 +395,11 @@ export const CategoriesPage: React.FC = () => {
         </div>
       </header>
 
+      {/* Storefront Mode Switcher */}
+      <ModeSwitcher variant="bar" />
+
       {/* Main Container */}
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pt-4 pb-32 sm:pb-36 space-y-5">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pt-3 pb-32 sm:pb-36 space-y-5">
 
         {/* 2. Live Search Bar */}
         <section className="relative">
@@ -388,14 +412,14 @@ export const CategoriesPage: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search cakes, pastries, cookies, breads…"
+              placeholder={isPremiumMode ? "Search luxury cakes, gold editions, treats…" : "Search cakes, pastries, cookies, breads…"}
               className="w-full bg-white text-stone-900 placeholder:text-stone-400 text-sm font-medium pl-10 pr-10 py-3 rounded-2xl border border-stone-200 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#E76A54]/20 focus:border-[#E76A54] transition-all"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-3.5 w-6 h-6 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center transition-colors cursor-pointer"
+                className="absolute right-3.5 w-6 h-6 rounded-full bg-stone-100 hover:bg-stone-200 flex items-center justify-center text-stone-700 transition-colors cursor-pointer"
                 aria-label="Clear search"
               >
                 <X size={13} strokeWidth={2.5} />
@@ -425,8 +449,8 @@ export const CategoriesPage: React.FC = () => {
             <h2 className="text-xs font-bold uppercase tracking-wider text-stone-500">
               Select Category
             </h2>
-            <span className="text-xs text-stone-400 font-medium">
-              {items.length} total treats
+            <span className="text-xs font-medium text-stone-400">
+              {modeItems.length} {isPremiumMode ? 'luxury items' : 'total treats'}
             </span>
           </div>
 
@@ -444,10 +468,10 @@ export const CategoriesPage: React.FC = () => {
               )}
             >
               <LayoutGrid size={13} />
-              <span>All ({items.length})</span>
+              <span>All ({modeItems.length})</span>
             </motion.button>
 
-            {/* Dynamic Category Tabs from Backend */}
+            {/* Dynamic Category Tabs scoped to active mode */}
             {computedCategories.map((cat) => {
               const meta = CATEGORY_METADATA[cat] || DEFAULT_CATEGORY_META;
               const count = categoryStats[cat]?.count || 0;
@@ -466,11 +490,13 @@ export const CategoriesPage: React.FC = () => {
                       : "bg-white hover:bg-stone-50 text-stone-700 border border-stone-200/90"
                   )}
                 >
-                  <span>{meta.emoji}</span>
+                  <span className="inline-flex items-center">{isPremiumMode ? <LuxuryCrownIcon size={13} /> : meta.emoji}</span>
                   <span>{cat}</span>
                   <span className={cn(
                     "text-[10px] px-1.5 py-0.2 rounded-full font-black",
-                    isSelected ? "bg-white/20 text-white" : "bg-stone-100 text-stone-600 border border-stone-200/60"
+                    isSelected
+                      ? "bg-white/20 text-white"
+                      : "bg-stone-100 text-stone-600 border border-stone-200/60"
                   )}>
                     {count}
                   </span>
@@ -480,8 +506,8 @@ export const CategoriesPage: React.FC = () => {
           </div>
         </section>
 
-        {/* 4. Visual Category Exploration Cards (Shown on 'All' view) */}
-        {selectedCategory === 'All' && !searchQuery && (
+        {/* 4. Visual Category Exploration Cards (Shown on 'All' view when categories exist) */}
+        {selectedCategory === 'All' && !searchQuery && computedCategories.length > 0 && (
           <section className="space-y-3 pt-1">
             <div className="flex items-center justify-between px-0.5">
               <h3 className="text-sm font-bold font-serif text-stone-900">
@@ -503,7 +529,11 @@ export const CategoriesPage: React.FC = () => {
                     whileHover={{ y: -2 }}
                     whileTap={{ scale: 0.96 }}
                     onClick={() => handleSelectCategory(categoryName)}
-                    className="group bg-white rounded-2xl p-2.5 border border-stone-200/90 transition-all cursor-pointer shadow-2xs hover:shadow-xs flex flex-col justify-between"
+                    className={cn(
+                      "group rounded-2xl p-2.5 border transition-all cursor-pointer shadow-2xs hover:shadow-xs flex flex-col justify-between",
+                      meta.bgColor,
+                      meta.borderColor
+                    )}
                   >
                     <div className="w-full aspect-[4/3] rounded-xl overflow-hidden bg-stone-100 relative mb-2 shadow-2xs">
                       <img
@@ -513,7 +543,7 @@ export const CategoriesPage: React.FC = () => {
                         loading="lazy"
                       />
                       <div className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-white/95 backdrop-blur-md shadow-xs flex items-center justify-center text-xs">
-                        {meta.emoji}
+                        {isPremiumMode ? <LuxuryCrownIcon size={13} /> : meta.emoji}
                       </div>
                     </div>
                     <div>
@@ -536,10 +566,16 @@ export const CategoriesPage: React.FC = () => {
         <section className="pt-2 border-t border-stone-200/80 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-xl sm:text-2xl font-bold font-serif text-stone-900">
-                  {selectedCategory === 'All' ? 'All Products' : selectedCategory}
+                  {selectedCategory === 'All' ? (isPremiumMode ? 'Luxury Collection' : 'All Products') : selectedCategory}
                 </h2>
+                {isPremiumMode && (
+                  <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] text-[#1c1917] text-[9px] font-black uppercase tracking-wider shadow-[0_0_10px_rgba(216,181,109,0.5)] inline-flex items-center gap-1">
+                    <LuxuryCrownIcon size={11} />
+                    <span>Premium</span>
+                  </span>
+                )}
                 {selectedCategory !== 'All' && (
                   <button
                     type="button"
@@ -551,7 +587,7 @@ export const CategoriesPage: React.FC = () => {
                 )}
               </div>
               <p className="text-xs text-stone-500 font-medium mt-0.5">
-                Showing {displayedProducts.length} {displayedProducts.length === 1 ? 'fresh treat' : 'fresh treats'} connected to bakery kitchen
+                Showing {displayedProducts.length} fresh treat{displayedProducts.length === 1 ? '' : 's'}
               </p>
             </div>
 
@@ -559,27 +595,27 @@ export const CategoriesPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               {/* Dietary Toggle */}
               <div className="bg-white rounded-xl p-1 flex items-center gap-1 border border-stone-200/90 shadow-2xs">
-                {(['All', 'Vegetarian', 'Spicy'] as const).map((mode) => {
-                  const isSelected = dietaryFilter === mode;
+                {(['All', 'Vegetarian', 'Spicy'] as const).map((diet) => {
+                  const isSelected = dietaryFilter === diet;
                   return (
                     <button
-                      key={mode}
+                      key={diet}
                       type="button"
-                      onClick={() => setDietaryFilter(mode)}
+                      onClick={() => setDietaryFilter(diet)}
                       className={cn(
                         "px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1",
                         isSelected
-                          ? mode === 'Vegetarian'
+                          ? diet === 'Vegetarian'
                             ? "bg-emerald-600 text-white shadow-xs"
-                            : mode === 'Spicy'
+                            : diet === 'Spicy'
                               ? "bg-red-600 text-white shadow-xs"
                               : "bg-stone-900 text-white shadow-xs"
                           : "text-stone-600 hover:text-stone-900"
                       )}
                     >
-                      {mode === 'Vegetarian' && <Leaf size={11} />}
-                      {mode === 'Spicy' && <Flame size={11} />}
-                      <span>{mode === 'Vegetarian' ? 'Veg' : mode}</span>
+                      {diet === 'Vegetarian' && <Leaf size={11} />}
+                      {diet === 'Spicy' && <Flame size={11} />}
+                      <span>{diet === 'Vegetarian' ? 'Veg' : diet}</span>
                     </button>
                   );
                 })}
@@ -591,7 +627,7 @@ export const CategoriesPage: React.FC = () => {
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
-                  className="pl-8 pr-7 py-1.5 text-xs font-semibold bg-white border border-stone-200/90 text-stone-800 rounded-xl outline-none focus:ring-2 focus:ring-[#E76A54]/20 focus:border-[#E76A54] transition-all appearance-none cursor-pointer shadow-2xs"
+                  className="pl-8 pr-7 py-1.5 text-xs font-semibold bg-white border border-stone-200/90 rounded-xl outline-none text-stone-800 focus:ring-2 focus:ring-[#E76A54]/20 focus:border-[#E76A54] transition-all appearance-none cursor-pointer shadow-2xs"
                 >
                   <option value="popularity">Popularity</option>
                   <option value="rating">Top Rated</option>
@@ -630,6 +666,42 @@ export const CategoriesPage: React.FC = () => {
               <span>{isRefreshing ? 'Retrying...' : 'Retry'}</span>
             </button>
           </div>
+        ) : isPremiumMode && modeItems.length === 0 ? (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="bg-white rounded-3xl p-10 sm:p-14 border-2 border-[#D8B56D]/55 text-center space-y-4 shadow-[0_12px_36px_rgba(216,181,109,0.22)]"
+          >
+            <div className="w-14 h-14 rounded-full bg-amber-50 border border-[#D8B56D]/45 text-[#9B7737] flex items-center justify-center mx-auto shadow-[0_0_20px_rgba(216,181,109,0.28)]">
+              <LuxuryCrownIcon size={24} />
+            </div>
+            <h3 className="text-xl sm:text-2xl font-bold font-serif text-stone-900">
+              Something extraordinary is coming soon.
+            </h3>
+            <p className="text-xs sm:text-sm text-stone-600 max-w-md mx-auto leading-relaxed">
+              {isAdmin
+                ? 'No products are marked as Luxury yet. Mark any cake with "Add to Luxury Collection" in Admin Menu Management to display it here.'
+                : 'Our luxury patisserie vault is being prepared with limited-edition creations. Explore our freshly baked everyday collection in the meantime.'}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin')}
+                  className="px-6 py-3 rounded-full bg-[#4A2E2A] text-white text-xs font-black uppercase tracking-wider cursor-pointer hover:bg-stone-900 transition-all shadow-sm"
+                >
+                  Mark Cakes as Luxury
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => switchMode('normal')}
+                className="px-6 py-3 rounded-full bg-gradient-to-r from-[#9B7737] via-[#D8B56D] to-[#F4D99A] text-[#1c1917] text-xs font-black uppercase tracking-wider cursor-pointer hover:brightness-105 transition-all shadow-[0_6px_18px_rgba(216,181,109,0.35)]"
+              >
+                Return to Everyday Collection
+              </button>
+            </div>
+          </motion.div>
         ) : displayedProducts.length === 0 ? (
           <motion.div
             initial={{ opacity: 0, scale: 0.96 }}
@@ -639,12 +711,10 @@ export const CategoriesPage: React.FC = () => {
             <div className="w-14 h-14 rounded-full bg-[#FFF2EE] text-[#E76A54] flex items-center justify-center mx-auto text-2xl shadow-inner">
               🍰
             </div>
-            <h3 className="text-base font-bold font-serif text-stone-900">
-              No products found
-            </h3>
+            <h3 className="text-base font-bold font-serif text-stone-900">No products found</h3>
             <p className="text-xs text-stone-500 max-w-xs mx-auto">
               {searchQuery 
-                ? `No treats matched "${searchQuery}". Try a different keyword.`
+                ? `No baked treats matched "${searchQuery}". Try a different keyword.`
                 : `There are currently no products available in ${selectedCategory}.`
               }
             </p>
@@ -653,7 +723,7 @@ export const CategoriesPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold cursor-pointer"
                 >
                   Clear Search
                 </button>
@@ -662,7 +732,7 @@ export const CategoriesPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedCategory('All')}
-                  className="px-4 py-2 rounded-xl bg-[#E76A54] text-white text-xs font-bold transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-[#E76A54] text-white text-xs font-bold cursor-pointer"
                 >
                   View All Products
                 </button>
@@ -672,11 +742,19 @@ export const CategoriesPage: React.FC = () => {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {displayedProducts.map((product) => (
-              <FoodCard
-                key={product.id}
-                item={product}
-                variant="default"
-              />
+              isPremiumMode || isProductPremium(product) ? (
+                <PremiumProductCard
+                  key={product.id}
+                  item={product}
+                  variant="default"
+                />
+              ) : (
+                <FoodCard
+                  key={product.id}
+                  item={product}
+                  variant="default"
+                />
+              )
             ))}
           </div>
         )}

@@ -20,6 +20,10 @@ import { useNavigate, Link } from 'react-router-dom';
 import { Button } from '../components/Button';
 import { Order, FoodItem } from '../types';
 import { FoodCard } from '../components/FoodCard';
+import { PremiumProductCard } from '../components/PremiumProductCard';
+import { ModeSwitcher } from '../components/ModeSwitcher';
+import { usePremiumMode } from '../context/PremiumModeContext';
+import { filterProductsByMode, isProductPremium } from '../utils/productModeFilter';
 import { getUserWishlist } from '../services/wishlistService';
 import { RESTAURANT_WHATSAPP } from '../constants';
 import { usePWA } from '../hooks/usePWA';
@@ -248,6 +252,7 @@ const SmartActionCard = ({ label, icon: Icon, onClick, color = 'bg-white' }: { l
 export const Profile: React.FC = () => {
   const { user: authUser, isGuest, loading: authLoading, openAuthModal, logout, refreshProfile } = useAuth();
   const { items: menuItems } = useMenu();
+  const { mode, isPremiumMode } = usePremiumMode();
   const { reorderItems, addToCart } = useCart();
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -535,17 +540,30 @@ export const Profile: React.FC = () => {
       console.warn("Background profile sync error:", err);
     });
 
-    // Asynchronous non-blocking AI recommendation load
-    if (menuItems && menuItems.length > 0) {
-      const queryText = "Best celebratory dessert for a premium member";
-      searchService.getSmartRecommendation(queryText, menuItems)
+    // Asynchronous non-blocking AI recommendation load scoped strictly to active storefront mode
+    const modeScopedMenu = filterProductsByMode(menuItems || [], mode);
+    if (modeScopedMenu.length > 0) {
+      const queryText = isPremiumMode
+        ? "Best luxury celebration dessert for a VIP member"
+        : "Best celebratory dessert for a premium member";
+      searchService.getSmartRecommendation(queryText, modeScopedMenu)
         .then(rec => {
           if (rec) {
-            const item = menuItems.find(i => String(i.id) === String(rec.bestMatchId));
-            if (item) setAiRec({ recommendation: rec, item });
+            const item = modeScopedMenu.find(i => String(i.id) === String(rec.bestMatchId));
+            if (item) {
+              setAiRec({ recommendation: rec, item });
+            } else {
+              setAiRec(null);
+            }
+          } else {
+            setAiRec(null);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          setAiRec(null);
+        });
+    } else {
+      setAiRec(null);
     }
 
     // Real-time subscriptions
@@ -607,7 +625,7 @@ export const Profile: React.FC = () => {
       if (userSubscription) supabase.removeChannel(userSubscription);
       if (ordersSubscription) supabase.removeChannel(ordersSubscription);
     };
-  }, [authUser?.uid || authUser?.id, menuItems?.length]);
+  }, [authUser?.uid || authUser?.id, menuItems?.length, mode, isPremiumMode]);
 
   const loyaltyStats = useMemo(() => {
     const points = userData?.points || 0;
@@ -1159,6 +1177,8 @@ export const Profile: React.FC = () => {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 md:px-8 space-y-10 md:space-y-12">
+        <ModeSwitcher variant="account" />
+
         {/* Main Interface Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
           {/* Left Column: Loyalty & AI */}
@@ -1677,9 +1697,14 @@ export const Profile: React.FC = () => {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
-                {wishlist.map((item) => (
-                  <FoodCard key={item.id} item={item} />
-                ))}
+                {wishlist.map((item) => {
+                  const liveItem = (menuItems || []).find(m => m.id === item.id) || item;
+                  return isProductPremium(liveItem) ? (
+                    <PremiumProductCard key={item.id} item={liveItem} />
+                  ) : (
+                    <FoodCard key={item.id} item={liveItem} />
+                  );
+                })}
               </div>
             )}
           </motion.div>

@@ -32,7 +32,8 @@ export const MENU_ITEMS: FoodItem[] = [
     image: 'https://images.unsplash.com/photo-1586788680434-30d3246718d0?auto=format&fit=crop&q=80&w=800',
     category: 'Cakes',
     stock_quantity: 10,
-    available: true
+    available: true,
+    is_premium: true
   },
   {
     id: '10',
@@ -112,7 +113,8 @@ export const MENU_ITEMS: FoodItem[] = [
     category: 'Cakes',
     tags: ['bento', 'chocolate', 'truffle', 'best-seller'],
     stock_quantity: 20,
-    available: true
+    available: true,
+    is_premium: true
   },
   {
     id: '8',

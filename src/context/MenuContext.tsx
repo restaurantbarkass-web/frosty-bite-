@@ -4,12 +4,15 @@ import { MENU_ITEMS } from '../constants';
 import { ProductService } from '../services/ProductService';
 import { CacheManager } from '../core/cache/CacheManager';
 import { CacheNamespace, CacheKeys } from '../core/cache/CacheKeys';
+import { supabase, isSupabaseConfigured } from '../supabase';
+import { normalizeProductRecord } from '../utils/productNormalizer';
+import { RealtimeManager } from '../core/realtime/RealtimeManager';
 
 interface MenuContextType {
   items: FoodItem[];
   loading: boolean;
   categories: string[];
-  refreshMenu: () => Promise<void>;
+  refreshMenu: (forceFresh?: boolean) => Promise<void>;
 }
 
 const MenuContext = createContext<MenuContextType | undefined>(undefined);
@@ -17,11 +20,13 @@ const MenuContext = createContext<MenuContextType | undefined>(undefined);
 export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [items, setItems] = useState<FoodItem[]>(() => {
     try {
-      const cached = localStorage.getItem('menu_cache') || localStorage.getItem('fb_cache_store:products');
+      const cached = localStorage.getItem('fb_cache_store:products') || localStorage.getItem('menu_cache');
       if (cached) {
         const parsed = JSON.parse(cached);
         const list = Array.isArray(parsed) ? parsed : parsed.data;
-        if (list && list.length > 0) return list;
+        if (Array.isArray(list) && list.length > 0) {
+          return list.map((item: any) => normalizeProductRecord(item));
+        }
       }
       return MENU_ITEMS;
     } catch {
@@ -36,13 +41,15 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     itemsRef.current = items;
   }, [items]);
 
-  const refreshMenu = useCallback(async () => {
+  const refreshMenu = useCallback(async (forceFresh = true) => {
     try {
       const freshItems = await ProductService.getProducts((updatedItems) => {
-        setItems(updatedItems);
-      });
+        if (Array.isArray(updatedItems) && updatedItems.length > 0) {
+          setItems(updatedItems.map((i) => normalizeProductRecord(i)));
+        }
+      }, forceFresh);
       if (freshItems && freshItems.length > 0) {
-        setItems(freshItems);
+        setItems(freshItems.map((i) => normalizeProductRecord(i)));
       }
     } catch (err) {
       console.warn('[MenuContext] Error fetching products:', err);
@@ -52,22 +59,75 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    // 1. Fetch products with Stale-While-Revalidate
-    refreshMenu();
+    // 1. Always revalidate fresh products from Supabase on mount (cached items render immediately)
+    refreshMenu(true);
 
-    // 2. Subscribe to CacheManager real-time updates
-    const unsubscribe = CacheManager.subscribe(
+    // 2. Ensure store-wide Supabase realtime subscriptions are active
+    if (isSupabaseConfigured) {
+      RealtimeManager.initializeStoreSubscriptions();
+    }
+
+    // 3. Subscribe to CacheManager updates (including realtime surgical updates)
+    const unsubscribeCache = CacheManager.subscribe(
       CacheKeys.PRODUCTS,
       CacheNamespace.STORE,
       (updatedItems) => {
         if (Array.isArray(updatedItems) && updatedItems.length > 0) {
-          setItems(updatedItems);
+          setItems(updatedItems.map((i: any) => normalizeProductRecord(i)));
         }
       }
     );
 
+    // 4. Listen for explicit product catalog updates (same tab)
+    const handleCatalogInvalidation = async () => {
+      await CacheManager.invalidate(CacheKeys.PRODUCTS, CacheNamespace.STORE);
+      await refreshMenu(true);
+    };
+    window.addEventListener('frostybite-products-updated', handleCatalogInvalidation);
+
+    // 5. Cross-tab sync via BroadcastChannel + storage event
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel('frostybite_catalog_sync');
+        channel.onmessage = () => {
+          handleCatalogInvalidation();
+        };
+      }
+    } catch {
+      // Ignore BroadcastChannel unavailable
+    }
+
+    // 6. Direct Supabase Realtime listener for products table changes across devices
+    let productsRealtimeChannel: any = null;
+    if (isSupabaseConfigured) {
+      try {
+        productsRealtimeChannel = supabase
+          .channel('menu_ctx_products_live')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'products' },
+            () => {
+              handleCatalogInvalidation();
+            }
+          )
+          .subscribe();
+      } catch {
+        // Ignore realtime init failures
+      }
+    }
+
     return () => {
-      unsubscribe();
+      unsubscribeCache();
+      window.removeEventListener('frostybite-products-updated', handleCatalogInvalidation);
+      if (channel) {
+        try {
+          channel.close();
+        } catch {}
+      }
+      if (productsRealtimeChannel) {
+        supabase.removeChannel(productsRealtimeChannel);
+      }
     };
   }, [refreshMenu]);
 

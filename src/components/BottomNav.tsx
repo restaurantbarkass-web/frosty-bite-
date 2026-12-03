@@ -12,9 +12,10 @@ import { GuestSessionManager } from '../core/guest/GuestSessionManager';
 
 interface BottomNavProps {
   onCartClick?: () => void;
+  onVisibilityChange?: (visible: boolean) => void;
 }
 
-export const BottomNav: React.FC<BottomNavProps> = React.memo(({ onCartClick }) => {
+export const BottomNav: React.FC<BottomNavProps> = React.memo(({ onCartClick, onVisibilityChange }) => {
   const { user, isAdmin } = useAuth();
   const { totalItems } = useCartState();
   const { unreadCount } = useNotifications();
@@ -81,6 +82,17 @@ export const BottomNav: React.FC<BottomNavProps> = React.memo(({ onCartClick }) 
     }
     lastScrollYRef.current = window.scrollY;
   }, [pathname]);
+
+  // Notify shell when bottom navigation hides/shows on scroll
+  useEffect(() => {
+    onVisibilityChange?.(isVisible);
+  }, [isVisible, onVisibilityChange]);
+
+  useEffect(() => {
+    return () => {
+      onVisibilityChange?.(false);
+    };
+  }, [onVisibilityChange]);
 
   const navItems = useMemo(() => {
     const items = [
@@ -219,7 +231,7 @@ export const BottomNav: React.FC<BottomNavProps> = React.memo(({ onCartClick }) 
           duration: 0.32, 
           ease: [0.16, 1, 0.3, 1] 
         }}
-        className="md:hidden fixed inset-x-3 max-w-md mx-auto z-50 rounded-full bg-white/90 backdrop-blur-2xl supports-[backdrop-filter]:bg-white/85 border border-[#EFE8DD]/90 shadow-[0_16px_40px_-6px_rgba(44,24,16,0.13),0_6px_16px_-2px_rgba(44,24,16,0.06),inset_0_1px_2px_rgba(255,255,255,1),inset_0_-1px_1px_rgba(0,0,0,0.04)] p-1.5"
+        className="md:hidden fixed inset-x-3 max-w-md mx-auto z-50 rounded-full bg-white/90 supports-[backdrop-filter]:bg-white/85 backdrop-blur-2xl border border-[#EFE8DD]/90 shadow-[0_16px_40px_-6px_rgba(44,24,16,0.13),0_6px_16px_-2px_rgba(44,24,16,0.06),inset_0_1px_2px_rgba(255,255,255,1),inset_0_-1px_1px_rgba(0,0,0,0.04)] p-1.5"
         style={{
           bottom: 'max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px))'
         }}

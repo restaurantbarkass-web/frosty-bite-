@@ -19,7 +19,10 @@ export const FlyingCartOverlay: React.FC = () => {
       const { startX, startY, image } = e.detail || {};
       if (startX === undefined || startY === undefined) return;
 
-      const cartBtn = document.getElementById('cart-btn-desktop') || document.getElementById('cart-btn-mobile');
+      const cartBtn =
+        document.getElementById('cart-btn-desktop') ||
+        document.getElementById('cart-btn-mobile') ||
+        document.getElementById('floating-cart-icon');
       const rect = cartBtn?.getBoundingClientRect();
       
       // Calculate terminal coordinates dynamically

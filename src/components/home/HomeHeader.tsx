@@ -43,18 +43,24 @@ export const HomeHeader: React.FC = React.memo(() => {
 
   return (
     <header 
-      className="sticky top-0 bg-white z-40 px-4 pt-3 pb-2.5 transition-all border-b border-stone-200/90 shadow-2xs"
+      className="sticky top-0 z-40 px-4 pt-3 pb-2.5 bg-white border-b border-stone-200/90 shadow-2xs"
       style={{ backgroundColor: '#ffffff' }}
     >
       <div className="max-w-6xl mx-auto flex items-center justify-between gap-1">
         {/* Deliver To (Left) */}
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <div className="text-[#E76A54] shrink-0">
-            <MapPin size={16} className={isCheckingPosition || isLocChecking ? 'animate-bounce text-[#E76A54]' : 'text-[#E76A54]'} fill="currentColor" />
+          <div className="shrink-0 text-[#E76A54]">
+            <MapPin
+              size={16}
+              className={`${isCheckingPosition || isLocChecking ? 'animate-bounce' : ''} text-[#E76A54]`}
+              fill="currentColor"
+            />
           </div>
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-1">
-              <span className="text-[9px] text-stone-500 font-bold uppercase tracking-wider leading-none">GPS City</span>
+              <span className="text-[9px] font-bold uppercase tracking-wider text-stone-500 leading-none">
+                GPS City
+              </span>
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             </div>
             <button 
@@ -66,7 +72,10 @@ export const HomeHeader: React.FC = React.memo(() => {
               <span className="text-xs font-bold text-stone-900 leading-tight truncate max-w-[110px] sm:max-w-[180px]">
                 {displayCity}{displayState ? `, ${displayState}` : ''}
               </span>
-              <ChevronDown size={12} className="text-stone-600 stroke-[2.5] shrink-0 transition-transform group-hover:translate-y-0.5" />
+              <ChevronDown
+                size={12}
+                className="text-stone-600 stroke-[2.5] shrink-0 transition-transform group-hover:translate-y-0.5"
+              />
             </button>
           </div>
         </div>
